@@ -1,3 +1,10 @@
+# build
+build/
+android/build/
+ios/build/
+.dart_tool/
+.gradle/
+
 # Miscellaneous
 *.class
 *.log
@@ -49,10 +56,3 @@ ios/Runner/GoogleService-Info.plist
 .env
 lib/firebase_options.dart
 android/local.properties
-
-# ビルド生成物を除外
-android/build/
-ios/build/
-build/
-.dart_tool/
-.gradle
