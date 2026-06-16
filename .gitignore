@@ -49,3 +49,10 @@ ios/Runner/GoogleService-Info.plist
 .env
 lib/firebase_options.dart
 android/local.properties
+
+# ビルド生成物を除外
+android/build/
+ios/build/
+build/
+.dart_tool/
+.gradle
