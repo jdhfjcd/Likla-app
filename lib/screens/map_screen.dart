@@ -6,7 +6,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'restaurant_detail_screen.dart';
-import 'my_page_screen.dart'; // マイページへのリンクを追加
+import 'my_page_screen.dart';
 
 class MapScreen extends StatefulWidget {
   const MapScreen({super.key});
@@ -18,7 +18,7 @@ class MapScreen extends StatefulWidget {
 class _MapScreenState extends State<MapScreen> {
   GoogleMapController? _mapController;
   Position? _currentPosition;
-  Set<Marker> _markers = {};
+  final Set<Marker> _markers = {};
 
   bool _isSearching = false;
   bool _showSearchBar = false;
@@ -33,35 +33,30 @@ class _MapScreenState extends State<MapScreen> {
   @override
   void initState() {
     super.initState();
-    _getCurrentLocation();
+    _initializeMap();
   }
 
-  Future<void> _getCurrentLocation() async {
+  /// 初期化処理（現在地取得 → レストラン検索）
+  Future<void> _initializeMap() async {
     bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
-    if (!serviceEnabled) {
-      _showTopErrorSnackBar("位置情報サービスがOFFになっています");
-      return;
-    }
+    if (!serviceEnabled) return;
+
     LocationPermission permission = await Geolocator.checkPermission();
     if (permission == LocationPermission.denied) {
       permission = await Geolocator.requestPermission();
-      if (permission == LocationPermission.denied) {
-        _showTopErrorSnackBar("位置情報の権限が拒否されました");
-        return;
-      }
+      if (permission == LocationPermission.denied) return;
     }
-    Position position = await Geolocator.getCurrentPosition();
-    setState(() => _currentPosition = position);
 
-    // 現在地が確定したら初期検索を実行
-    _searchPlaces('レストラン');
+    Position position = await Geolocator.getCurrentPosition();
+    if (mounted) {
+      setState(() => _currentPosition = position);
+      _searchPlaces('レストラン');
+    }
   }
 
+  /// Google Places API を用いた周辺検索
   Future<void> _searchPlaces(String query) async {
-    if (_currentPosition == null) {
-      _showTopErrorSnackBar("現在地がまだ取得できていません。少し待ってから再試行してください。");
-      return;
-    }
+    if (_currentPosition == null) return;
     setState(() {
       _isSearching = true;
       _selectedPlace = null;
@@ -73,96 +68,91 @@ class _MapScreenState extends State<MapScreen> {
 
     try {
       final response = await http.get(Uri.parse(url));
-
       if (response.statusCode == 200) {
         final data = json.decode(response.body);
-        final String apiStatus = data['status'] ?? 'UNKNOWN';
-
-        if (apiStatus == 'OK') {
+        if (data['status'] == 'OK') {
           final results = data['results'] as List;
 
           setState(() {
             _markers.clear();
             for (var place in results) {
-              final placeLat = place['geometry']['location']['lat'];
-              final placeLng = place['geometry']['location']['lng'];
               final placeId = place['place_id'];
-              final name = place['name'];
-              final rating = place['rating']?.toString() ?? '評価なし';
+              final location = place['geometry']['location'];
+
+              // 写真の参照キー（photo_reference）があれば取得
+              String? photoReference;
+              if (place['photos'] != null && place['photos'].isNotEmpty) {
+                photoReference = place['photos'][0]['photo_reference'];
+              }
 
               _markers.add(
                 Marker(
                   markerId: MarkerId(placeId),
-                  position: LatLng(placeLat, placeLng),
-                  onTap: () => _onMarkerTapped(placeId, name, rating, placeLat, placeLng),
+                  position: LatLng(location['lat'], location['lng']),
+                  onTap: () => _onMarkerTapped(
+                    placeId,
+                    place['name'],
+                    place['rating']?.toString() ?? '-',
+                    location['lat'],
+                    location['lng'],
+                    photoReference,
+                  ),
                 ),
               );
             }
-            _showSearchBar = false; // 成功したらバーを閉じる
+            _showSearchBar = false;
           });
-
-          if (results.isNotEmpty && _mapController != null) {
-            final first = results.first['geometry']['location'];
-            _mapController!.animateCamera(CameraUpdate.newLatLng(LatLng(first['lat'], first['lng'])));
-          }
-        } else {
-          final errMsg = data['error_message'] ?? '原因不明のエラー';
-          _showTopErrorSnackBar("Google APIエラー ($apiStatus): $errMsg");
         }
-      } else {
-        _showTopErrorSnackBar("HTTP通信エラーが発生しました。コード: ${response.statusCode}");
       }
     } catch (e) {
-      _showTopErrorSnackBar("例外エラーが発生しました: $e");
+      debugPrint('検索エラー: $e');
     } finally {
-      setState(() => _isSearching = false);
+      if (mounted) setState(() => _isSearching = false);
     }
   }
 
-  void _showTopErrorSnackBar(String message) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message, style: const TextStyle(color: Colors.white)),
-        backgroundColor: Colors.redAccent,
-        duration: const Duration(seconds: 7),
-      ),
-    );
-  }
-
-  Future<void> _onMarkerTapped(String placeId, String name, String rating, double lat, double lng) async {
+  /// マーカーがタップされた時の処理
+  Future<void> _onMarkerTapped(String placeId, String name, String rating, double lat, double lng, String? photoRef) async {
     setState(() {
-      _selectedPlace = {'placeId': placeId, 'name': name, 'rating': rating, 'lat': lat, 'lng': lng};
+      _selectedPlace = {
+        'placeId': placeId,
+        'name': name,
+        'rating': rating,
+        'lat': lat,
+        'lng': lng,
+        'photoRef': photoRef, // 写真情報も保持
+      };
       _averageStayTime = null;
     });
 
+    // ポップアップが隠れないよう、少し上にカメラをずらす
     _mapController?.animateCamera(CameraUpdate.newLatLng(LatLng(lat - 0.002, lng)));
 
+    // Firestoreから滞在時間を計算
     try {
       final snapshot = await FirebaseFirestore.instance.collection('Reviews').where('placeId', isEqualTo: placeId).get();
-      final docs = snapshot.docs;
-      if (docs.isEmpty) {
-        setState(() => _averageStayTime = 0);
-      } else {
-        double total = 0;
-        for (var doc in docs) {
-          total += (doc.data()['stayTime'] ?? 0) as num;
-        }
-        setState(() => _averageStayTime = (total / docs.length).round());
+      double total = 0;
+      for (var doc in snapshot.docs) {
+        total += (doc.data()['stayTime'] ?? 0) as num;
+      }
+      if (mounted) {
+        setState(() => _averageStayTime = snapshot.docs.isEmpty ? 0 : (total / snapshot.docs.length).round());
       }
     } catch (e) {
-      setState(() => _averageStayTime = 0);
+      if (mounted) setState(() => _averageStayTime = 0);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      // ★復活させたヘッダー
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
         automaticallyImplyLeading: false,
         title: const Text('Likla', style: TextStyle(fontFamily: 'Sarina', fontSize: 32, color: Colors.black)),
+        centerTitle: false,
         bottom: PreferredSize(
             preferredSize: const Size.fromHeight(1.0),
             child: Container(color: Colors.black, height: 1.0, margin: const EdgeInsets.symmetric(horizontal: 16))
@@ -170,135 +160,32 @@ class _MapScreenState extends State<MapScreen> {
       ),
       body: Stack(
         children: [
+          // 1. マップ本体
           _currentPosition == null
-              ? const Center(child: CircularProgressIndicator())
+              ? const Center(child: CircularProgressIndicator(color: Colors.black))
               : GoogleMap(
-            initialCameraPosition: CameraPosition(
-              target: LatLng(_currentPosition!.latitude, _currentPosition!.longitude),
-              zoom: 15.0,
-            ),
+            initialCameraPosition: CameraPosition(target: LatLng(_currentPosition!.latitude, _currentPosition!.longitude), zoom: 15.0),
             myLocationEnabled: true,
+            myLocationButtonEnabled: false,
+            zoomControlsEnabled: false,
+            mapToolbarEnabled: false, // 右下の不要なGoogleマップツールバーを非表示
             markers: _markers,
             onMapCreated: (controller) => _mapController = controller,
-            onTap: (_) => setState(() {
-              _selectedPlace = null;
-              _showSearchBar = false;
-            }),
+            onTap: (_) => setState(() => _selectedPlace = null),
           ),
 
-          // 検索ボタン ＆ 検索バー
-          Positioned(
-            top: 16,
-            right: 16,
-            child: _showSearchBar
-                ? Container(
-              width: MediaQuery.of(context).size.width - 32,
-              height: 56,
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(28),
-                boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 10)],
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _searchController,
-                      autofocus: true,
-                      decoration: const InputDecoration(
-                        hintText: 'ジャンルを検索',
-                        border: InputBorder.none,
-                        contentPadding: EdgeInsets.symmetric(horizontal: 24),
-                      ),
-                      onSubmitted: (value) {
-                        if (value.isNotEmpty) _searchPlaces(value);
-                      },
-                    ),
-                  ),
-                  IconButton(
-                    icon: _isSearching ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.search, size: 28),
-                    onPressed: () {
-                      if (_searchController.text.isNotEmpty) _searchPlaces(_searchController.text);
-                    },
-                  ),
-                  const SizedBox(width: 8),
-                ],
-              ),
-            )
-                : FloatingActionButton(
-              backgroundColor: Colors.white,
-              child: const Icon(Icons.search, color: Colors.black, size: 28),
-              onPressed: () => setState(() => _showSearchBar = true),
-            ),
-          ),
+          // 2. 検索バー（右上）
+          _buildSearchBar(),
 
-          // 下部のカスタム吹き出しカード
-          if (_selectedPlace != null)
-            Positioned(
-              bottom: 32,
-              left: 16,
-              right: 16,
-              child: Card(
-                elevation: 8,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                child: Padding(
-                  padding: const EdgeInsets.all(20.0),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(_selectedPlace!['name'], style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-                      const SizedBox(height: 12),
-                      Text(
-                        _averageStayTime == null
-                            ? '平均滞在時間: 計算中...'
-                            : _averageStayTime == 0
-                            ? '平均滞在時間: データなし'
-                            : '平均滞在時間: ${_averageStayTime}分',
-                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-                      ),
-                      const SizedBox(height: 12),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: GestureDetector(
-                          onTap: () {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => RestaurantDetailScreen(
-                                  placeData: _selectedPlace!,
-                                  stayTime: _averageStayTime,
-                                ),
-                              ),
-                            );
-                          },
-                          child: const Text('>>詳細を見る', style: TextStyle(color: Colors.blue, fontWeight: FontWeight.bold, fontSize: 16)),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
+          // 3. 詳細ポップアップカード（下部）
+          _buildPopupCard(),
         ],
       ),
-      // ★アニメーションなしで遷移するメニューバー
       bottomNavigationBar: BottomNavigationBar(
-        currentIndex: 0, // マップ画面
+        currentIndex: 0,
         onTap: (index) {
-          if (index == 1) {
-            // ホームに戻る
-            Navigator.of(context).popUntil((route) => route.isFirst);
-          } else if (index == 2) {
-            // マイページへ（アニメーションなし）
-            Navigator.push(
-              context,
-              PageRouteBuilder(
-                pageBuilder: (_, __, ___) => const MyPageScreen(),
-                transitionDuration: Duration.zero,
-                reverseTransitionDuration: Duration.zero,
-              ),
-            );
-          }
+          if (index == 1) Navigator.of(context).popUntil((route) => route.isFirst);
+          else if (index == 2) Navigator.push(context, PageRouteBuilder(pageBuilder: (_, __, ___) => const MyPageScreen(), transitionDuration: Duration.zero));
         },
         items: const [
           BottomNavigationBarItem(icon: Icon(Icons.location_on, size: 40, color: Color(0xFFFF4D4F)), label: ''),
@@ -308,6 +195,156 @@ class _MapScreenState extends State<MapScreen> {
         showSelectedLabels: false,
         showUnselectedLabels: false,
       ),
+    );
+  }
+
+  // --- 以下、UIを構築する部品（メソッド） ---
+
+  /// 右上に配置する検索バー＆ボタン
+  Widget _buildSearchBar() {
+    return Positioned(
+      top: 16, // ヘッダーが付いたので、少し上（16）に調整
+      right: 16,
+      child: _showSearchBar
+          ? Container(
+        width: MediaQuery.of(context).size.width - 32,
+        height: 56,
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(28),
+          boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.1), blurRadius: 10, offset: const Offset(0, 4))],
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _searchController,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  hintText: 'ジャンルを検索',
+                  border: InputBorder.none,
+                  contentPadding: EdgeInsets.symmetric(horizontal: 24),
+                ),
+                onSubmitted: (value) {
+                  if (value.isNotEmpty) _searchPlaces(value);
+                },
+              ),
+            ),
+            IconButton(
+              icon: _isSearching
+                  ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black))
+                  : const Icon(Icons.search, size: 28),
+              onPressed: () {
+                if (_searchController.text.isNotEmpty) _searchPlaces(_searchController.text);
+              },
+            ),
+            const SizedBox(width: 8),
+          ],
+        ),
+      )
+          : FloatingActionButton(
+        backgroundColor: Colors.white,
+        elevation: 4,
+        child: const Icon(Icons.search, color: Colors.black, size: 28),
+        onPressed: () => setState(() => _showSearchBar = true),
+      ),
+    );
+  }
+
+  /// 下部に配置する詳細ポップアップカード（フェードイン・アニメーション付き）
+  Widget _buildPopupCard() {
+    return Positioned(
+      bottom: 32,
+      left: 16,
+      right: 16,
+      child: AnimatedOpacity(
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOut,
+        opacity: _selectedPlace != null ? 1.0 : 0.0, // タップされたらフェードイン
+        child: _selectedPlace == null ? const SizedBox.shrink() : GestureDetector(
+          onTap: () {
+            Navigator.push(context, MaterialPageRoute(
+                builder: (_) => RestaurantDetailScreen(placeData: _selectedPlace!, stayTime: _averageStayTime)
+            ));
+          },
+          child: Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                boxShadow: [
+                  BoxShadow(color: Colors.black.withOpacity(0.15), blurRadius: 20, offset: const Offset(0, 8))
+                ]
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // 左側：テキスト情報
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        _selectedPlace!['name'],
+                        style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, letterSpacing: 0.5),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          const Icon(Icons.star, color: Colors.amber, size: 20),
+                          const SizedBox(width: 4),
+                          Text(
+                              _selectedPlace!['rating'],
+                              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      const Align(
+                          alignment: Alignment.bottomRight,
+                          child: Text("詳細へ >", style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.black))
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 20),
+
+                // 右側：店舗写真（APIから取得、なければグレー背景）
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Container(
+                    width: 88,
+                    height: 88,
+                    color: Colors.grey[200],
+                    child: _selectedPlace!['photoRef'] != null
+                        ? Image.network(
+                      'https://maps.googleapis.com/maps/api/place/photo?maxwidth=400&photoreference=${_selectedPlace!['photoRef']}&key=$_googleApiKey',
+                      fit: BoxFit.cover,
+                      errorBuilder: (context, error, stackTrace) => _buildNoImagePlaceholder(),
+                    )
+                        : _buildNoImagePlaceholder(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 画像がない場合のプレースホルダー
+  Widget _buildNoImagePlaceholder() {
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Icon(Icons.storefront, color: Colors.grey[400], size: 32),
+        const SizedBox(height: 4),
+        Text("No Image", style: TextStyle(color: Colors.grey[500], fontSize: 10)),
+      ],
     );
   }
 }
