@@ -132,7 +132,29 @@ class _RestaurantDetailScreenState extends State<RestaurantDetailScreen> {
         backgroundColor: Colors.white,
         elevation: 0,
         iconTheme: const IconThemeData(color: Colors.black),
-        title: const Text('Likla', style: TextStyle(fontFamily: 'Sarina', fontSize: 32, color: Colors.black)),
+        title: const Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(
+                text: 'L',
+                style: TextStyle(
+                  fontFamily: 'Sarina',
+                  fontSize: 32,
+                  color: Color(0xFFFF4D4F), // ★最初のLだけ赤色にする
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              TextSpan(
+                text: 'ikla',
+                style: TextStyle(
+                  fontFamily: 'Sarina',
+                  fontSize: 32,
+                  color: Colors.black, // 残りの文字は黒
+                ),
+              ),
+            ],
+          ),
+        ),
         centerTitle: false,
         bottom: PreferredSize(
             preferredSize: const Size.fromHeight(1.0),

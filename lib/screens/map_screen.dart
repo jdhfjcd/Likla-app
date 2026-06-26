@@ -151,7 +151,29 @@ class _MapScreenState extends State<MapScreen> {
         backgroundColor: Colors.white,
         elevation: 0,
         automaticallyImplyLeading: false,
-        title: const Text('Likla', style: TextStyle(fontFamily: 'Sarina', fontSize: 32, color: Colors.black)),
+        title: const Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(
+                text: 'L',
+                style: TextStyle(
+                  fontFamily: 'Sarina',
+                  fontSize: 32,
+                  color: Color(0xFFFF4D4F), // ★最初のLだけ赤色にする
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              TextSpan(
+                text: 'ikla',
+                style: TextStyle(
+                  fontFamily: 'Sarina',
+                  fontSize: 32,
+                  color: Colors.black, // 残りの文字は黒
+                ),
+              ),
+            ],
+          ),
+        ),
         centerTitle: false,
         bottom: PreferredSize(
             preferredSize: const Size.fromHeight(1.0),
@@ -184,9 +206,22 @@ class _MapScreenState extends State<MapScreen> {
       bottomNavigationBar: BottomNavigationBar(
         currentIndex: 0,
         onTap: (index) {
-          if (index == 1) Navigator.of(context).popUntil((route) => route.isFirst);
-          else if (index == 2) Navigator.push(context, PageRouteBuilder(pageBuilder: (_, __, ___) => const MyPageScreen(), transitionDuration: Duration.zero));
-        },
+          if (index == 1) {
+            Navigator.of(context).popUntil((route) => route.isFirst);
+          } else if (index == 2) {
+            // マイページへ（フェードインで高速切り替え）
+            Navigator.push(
+              context,
+              PageRouteBuilder(
+                pageBuilder: (context, animation, secondaryAnimation) => const MyPageScreen(),
+                transitionDuration: const Duration(milliseconds: 100),
+                transitionsBuilder: (context, animation, secondaryAnimation, child) {
+                  return FadeTransition(opacity: animation, child: child);
+                },
+              ),
+            );
+          }
+        }, // ★ここ！この「},」が抜けていました！
         items: const [
           BottomNavigationBarItem(icon: Icon(Icons.location_on, size: 40, color: Color(0xFFFF4D4F)), label: ''),
           BottomNavigationBarItem(icon: Icon(Icons.home, size: 32, color: Colors.black), label: ''),
@@ -263,9 +298,21 @@ class _MapScreenState extends State<MapScreen> {
         opacity: _selectedPlace != null ? 1.0 : 0.0, // タップされたらフェードイン
         child: _selectedPlace == null ? const SizedBox.shrink() : GestureDetector(
           onTap: () {
-            Navigator.push(context, MaterialPageRoute(
-                builder: (_) => RestaurantDetailScreen(placeData: _selectedPlace!, stayTime: _averageStayTime)
-            ));
+            // ★サクッと高速スライドで詳細画面へ飛ぶように修正しました！
+            Navigator.push(
+              context,
+              PageRouteBuilder(
+                pageBuilder: (context, animation, secondaryAnimation) =>
+                    RestaurantDetailScreen(placeData: _selectedPlace!, stayTime: _averageStayTime),
+                transitionDuration: const Duration(milliseconds: 150),
+                transitionsBuilder: (context, animation, secondaryAnimation, child) {
+                  const begin = Offset(1.0, 0.0);
+                  const end = Offset.zero;
+                  final tween = Tween(begin: begin, end: end).chain(CurveTween(curve: Curves.easeOutQuart));
+                  return SlideTransition(position: animation.drive(tween), child: child);
+                },
+              ),
+            );
           },
           child: Container(
             padding: const EdgeInsets.all(20),
