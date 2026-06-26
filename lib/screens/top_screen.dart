@@ -77,7 +77,29 @@ class _TopScreenState extends State<TopScreen> {
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
-        title: const Text('Likla', style: TextStyle(fontFamily: 'Sarina', fontSize: 32, color: Colors.black)),
+        title: const Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(
+                text: 'L',
+                style: TextStyle(
+                  fontFamily: 'Sarina',
+                  fontSize: 32,
+                  color: Color(0xFFFF4D4F), // ★最初のLだけ赤色にする
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              TextSpan(
+                text: 'ikla',
+                style: TextStyle(
+                  fontFamily: 'Sarina',
+                  fontSize: 32,
+                  color: Colors.black, // 残りの文字は黒
+                ),
+              ),
+            ],
+          ),
+        ),
         centerTitle: false,
         iconTheme: const IconThemeData(color: Colors.black),
         bottom: PreferredSize(
@@ -127,7 +149,20 @@ class _TopScreenState extends State<TopScreen> {
                 alignment: Alignment.centerRight,
                 child: TextButton(
                   onPressed: () {
-                    Navigator.push(context, MaterialPageRoute(builder: (_) => const UniversityListScreen()));
+                    // ★エラーが起きていた箇所を正しいアニメーションコードに修正
+                    Navigator.push(
+                      context,
+                      PageRouteBuilder(
+                        pageBuilder: (context, animation, secondaryAnimation) => const UniversityListScreen(),
+                        transitionDuration: const Duration(milliseconds: 150),
+                        transitionsBuilder: (context, animation, secondaryAnimation, child) {
+                          const begin = Offset(1.0, 0.0);
+                          const end = Offset.zero;
+                          final tween = Tween(begin: begin, end: end).chain(CurveTween(curve: Curves.easeOutQuart));
+                          return SlideTransition(position: animation.drive(tween), child: child);
+                        },
+                      ),
+                    );
                   },
                   child: const Text('他の大学を見る ＞', style: TextStyle(color: Colors.blue, fontSize: 16)),
                 ),

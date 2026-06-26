@@ -45,7 +45,29 @@ class _MyPageScreenState extends State<MyPageScreen> {
         backgroundColor: Colors.white,
         elevation: 0,
         automaticallyImplyLeading: false,
-        title: const Text('Likla', style: TextStyle(fontFamily: 'Sarina', fontSize: 32, color: Colors.black)),
+        title: const Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(
+                text: 'L',
+                style: TextStyle(
+                  fontFamily: 'Sarina',
+                  fontSize: 32,
+                  color: Color(0xFFFF4D4F), // ★最初のLだけ赤色にする
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              TextSpan(
+                text: 'ikla',
+                style: TextStyle(
+                  fontFamily: 'Sarina',
+                  fontSize: 32,
+                  color: Colors.black, // 残りの文字は黒
+                ),
+              ),
+            ],
+          ),
+        ),
         bottom: PreferredSize(
             preferredSize: const Size.fromHeight(1.0),
             child: Container(color: Colors.black, height: 1.0, margin: const EdgeInsets.symmetric(horizontal: 16))

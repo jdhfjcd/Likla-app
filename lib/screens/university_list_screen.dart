@@ -16,7 +16,29 @@ class UniversityListScreen extends StatelessWidget {
           icon: const Icon(Icons.arrow_back_ios, color: Colors.black),
           onPressed: () => Navigator.pop(context),
         ),
-        title: const Text('Likla', style: TextStyle(fontFamily: 'Sarina', fontSize: 32, color: Colors.black)),
+        title: const Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(
+                text: 'L',
+                style: TextStyle(
+                  fontFamily: 'Sarina',
+                  fontSize: 32,
+                  color: Color(0xFFFF4D4F), // ★最初のLだけ赤色にする
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              TextSpan(
+                text: 'ikla',
+                style: TextStyle(
+                  fontFamily: 'Sarina',
+                  fontSize: 32,
+                  color: Colors.black, // 残りの文字は黒
+                ),
+              ),
+            ],
+          ),
+        ),
         centerTitle: false,
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(1.0),
@@ -71,15 +93,26 @@ class UniversityListScreen extends StatelessWidget {
 
                           return GestureDetector(
                             onTap: () {
-                              Navigator.push(
+                              // ★ ここを修正しました！
+                              // 画面の重なり（無限スタック）を防ぎ、サクッとTopScreenへ切り替えます
+                              Navigator.pushAndRemoveUntil(
                                 context,
-                                MaterialPageRoute(
-                                  builder: (_) => TopScreen(
+                                PageRouteBuilder(
+                                  pageBuilder: (context, animation, secondaryAnimation) => TopScreen(
                                     targetUnivId: univId,
                                     targetUnivName: univName,
                                     targetCampas: campasName,
                                   ),
+                                  transitionDuration: const Duration(milliseconds: 150),
+                                  transitionsBuilder: (context, animation, secondaryAnimation, child) {
+                                    // 右からシャープにスライドイン
+                                    const begin = Offset(1.0, 0.0);
+                                    const end = Offset.zero;
+                                    final tween = Tween(begin: begin, end: end).chain(CurveTween(curve: Curves.easeOutQuart));
+                                    return SlideTransition(position: animation.drive(tween), child: child);
+                                  },
                                 ),
+                                    (route) => false, // これまでの画面スタックをすべて破棄
                               );
                             },
                             child: Padding(

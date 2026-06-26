@@ -43,7 +43,7 @@ class _ProfileInputScreenState extends State<ProfileInputScreen> {
           children: [
             TextField(controller: nameController, decoration: const InputDecoration(hintText: 'ユーザーネーム')),
             DropdownButtonFormField<String>(
-              hint: const Text('大学を選択'),
+              hint: const Text('大学'),
               value: selectedUniv,
               items: univCampuses.keys.map((u) => DropdownMenuItem(value: u, child: Text(u))).toList(),
               onChanged: (val) => setState(() { selectedUniv = val; selectedCampus = null; }),
