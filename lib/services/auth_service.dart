@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
 /// 認証まわりの処理。失敗時は例外を投げるので、呼び出し側で [messageFor] を使って表示する。
@@ -72,7 +73,12 @@ class AuthService {
 
   /// ログアウト（Google のセッションも破棄する）。
   Future<void> signOut() async {
-    await _googleSignIn.signOut();
+    try {
+      await _googleSignIn.signOut();
+    } catch (e) {
+      // Google 側の失敗で Firebase のログアウトまで止めない
+      debugPrint('Google のログアウトに失敗しました: $e');
+    }
     await _auth.signOut();
   }
 

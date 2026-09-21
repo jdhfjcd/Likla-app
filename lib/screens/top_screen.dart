@@ -106,8 +106,7 @@ class _TopScreenState extends State<TopScreen> {
 
     final active = _selected ?? _home;
     final univName = active?.univName ?? ((_userUniv ?? '').isEmpty ? '未設定' : _userUniv!);
-    final campusName = active?.campusName ??
-        (campusLabel(_userCampus).isEmpty ? 'キャンパス未設定' : campusLabel(_userCampus));
+    final campusName = campusLabel(active?.campusName ?? _userCampus);
 
     return Scaffold(
       appBar: const LiklaAppBar(),
@@ -123,7 +122,8 @@ class _TopScreenState extends State<TopScreen> {
             children: [
               Text(univName,
                   style: const TextStyle(fontSize: 36, fontWeight: FontWeight.bold, height: 1.2)),
-              Text(campusName, style: const TextStyle(fontSize: 16, color: Colors.black87)),
+              Text(campusName.isEmpty ? 'キャンパス未設定' : campusName,
+                  style: const TextStyle(fontSize: 16, color: Colors.black87)),
               const SizedBox(height: 32),
               if (_error != null)
                 Text(_error!)

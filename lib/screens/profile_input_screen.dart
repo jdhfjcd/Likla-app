@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../models/campus.dart';
+import '../services/auth_service.dart';
 import '../utils/helpers.dart';
 import '../widgets/campus_selector.dart';
 import '../widgets/labeled_dropdown.dart';
@@ -98,6 +99,10 @@ class _ProfileInputScreenState extends State<ProfileInputScreen> {
                         )
                       : const Text('次へ'),
                 ),
+              ),
+              TextButton(
+                onPressed: _saving ? null : () => AuthService().signOut(),
+                child: const Text('別のアカウントでログインする'),
               ),
             ],
           ),

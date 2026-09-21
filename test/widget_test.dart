@@ -55,6 +55,8 @@ void main() {
       expect(httpUrlOrNull(''), isNull);
       expect(httpUrlOrNull(null), isNull);
       expect(httpUrlOrNull('photo_reference'), isNull);
+      expect(httpUrlOrNull('httpfoo'), isNull);
+      expect(httpUrlOrNull(' https://example.com/a.jpg '), 'https://example.com/a.jpg');
     });
 
     test('Gakusyoku.fromMap は実際のフィールド名を読む', () {

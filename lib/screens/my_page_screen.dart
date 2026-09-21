@@ -64,6 +64,9 @@ class _MyPageScreenState extends State<MyPageScreen> {
           : StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
               stream: userStream,
               builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return const Center(child: Text('ユーザー情報を読み込めませんでした。'));
+                }
                 if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
                 final data = snapshot.data!.data();
                 return _buildContent(data, favoritesStream);
@@ -145,7 +148,7 @@ class _MyPageScreenState extends State<MyPageScreen> {
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
                 itemCount: docs.length,
-                separatorBuilder: (_, __) => const Divider(),
+                separatorBuilder: (_, _) => const Divider(),
                 itemBuilder: (context, index) {
                   final place = Place.fromFavorite(docs[index].data());
                   return ListTile(
