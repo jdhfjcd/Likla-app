@@ -1,235 +1,299 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+
+import '../models/campus.dart';
+import '../models/gakusyoku.dart';
 import '../services/congestion_service.dart';
+import '../services/university_repository.dart';
+import '../utils/helpers.dart';
+import '../utils/routes.dart';
+import '../widgets/likla_app_bar.dart';
+import '../widgets/network_photo.dart';
 import 'university_list_screen.dart';
-import 'admin_import_screen.dart'; // ←CSVインポート画面へのリンク用
-import 'map_screen.dart'; // ← これを追加
-import 'my_page_screen.dart';
 
+/// ホーム画面。選択中のキャンパスの学食を、待ち時間の短い順に表示する。
 class TopScreen extends StatefulWidget {
-  // 右の画面から特定の大学を指定して開く場合のパラメータ
-  final String? targetUnivId;
-  final String? targetUnivName;
-  final String? targetCampas;
-
-  const TopScreen({super.key, this.targetUnivId, this.targetUnivName, this.targetCampas});
+  const TopScreen({super.key});
 
   @override
   State<TopScreen> createState() => _TopScreenState();
 }
 
 class _TopScreenState extends State<TopScreen> {
-  String? displayUnivName;
-  String? displayCampas;
-  String? activeUnivId;
-  bool isLoading = true;
+  final GlobalKey<_GakusyokuListState> _listKey = GlobalKey<_GakusyokuListState>();
+  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _userSub;
+
+  Campus? _home; // ユーザーが登録しているキャンパス
+  Campus? _selected; // 「他の大学を見る」で選んだキャンパス（登録情報が変わるとリセット）
+  String? _userUniv;
+  String? _userCampus;
+  String? _lastUserKey;
+  bool _loading = true;
+  String? _error;
 
   @override
   void initState() {
     super.initState();
-    _loadCampusData();
+    _listenUser();
   }
 
-  Future<void> _loadCampusData() async {
-    if (widget.targetUnivId != null) {
-      // 右の画面から遷移してきた場合
-      setState(() {
-        activeUnivId = widget.targetUnivId;
-        displayUnivName = widget.targetUnivName;
-        displayCampas = widget.targetCampas;
-        isLoading = false;
-      });
-    } else {
-      // 初期表示（ログインユーザーの情報を取得）
-      final uid = FirebaseAuth.instance.currentUser?.uid;
-      if (uid != null) {
-        final userDoc = await FirebaseFirestore.instance.collection('users').doc(uid).get();
-        if (userDoc.exists) {
-          final uName = userDoc.data()?['universityId']; // 例: 法政大学
-          final cName = userDoc.data()?['campus'];       // 例: 多摩キャンパス
+  @override
+  void dispose() {
+    _userSub?.cancel();
+    super.dispose();
+  }
 
-          // Universityテーブルから、名前に一致する univId を取得する
-          final univQuery = await FirebaseFirestore.instance.collection('University')
-              .where('univname', isEqualTo: uName)
-              .where('campas', isEqualTo: cName)
-              .limit(1).get();
-
+  /// ユーザー情報を購読する。マイページで大学を変更すると、こちらにも自動で反映される。
+  void _listenUser() {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) {
+      _loading = false;
+      return;
+    }
+    _userSub = FirebaseFirestore.instance.collection('users').doc(uid).snapshots().listen(
+      _onUser,
+      onError: (Object e) {
+        debugPrint('ユーザー情報の取得に失敗しました: $e');
+        if (mounted) {
           setState(() {
-            displayUnivName = uName;
-            displayCampas = cName;
-            if (univQuery.docs.isNotEmpty) {
-              activeUnivId = univQuery.docs.first.data()['univId'].toString();
-            }
-            isLoading = false;
+            _loading = false;
+            _error = 'ユーザー情報を読み込めませんでした。';
           });
         }
-      }
+      },
+    );
+  }
+
+  Future<void> _onUser(DocumentSnapshot<Map<String, dynamic>> doc) async {
+    final data = doc.data();
+    final univ = data?['universityId']?.toString();
+    final campus = data?['campus']?.toString();
+
+    Campus? resolved;
+    try {
+      final all = await UniversityRepository.instance.fetchAll();
+      resolved = UniversityRepository.find(all, univ, campus);
+    } catch (e) {
+      debugPrint('大学情報の取得に失敗しました: $e');
     }
+    if (!mounted) return;
+
+    final key = '$univ|$campus';
+    setState(() {
+      if (key != _lastUserKey) _selected = null;
+      _lastUserKey = key;
+      _userUniv = univ;
+      _userCampus = campus;
+      _home = resolved;
+      _error = null;
+      _loading = false;
+    });
+  }
+
+  Future<void> _openUniversityList() async {
+    final result = await Navigator.push<Campus>(context, slideRoute(const UniversityListScreen()));
+    if (result != null && mounted) setState(() => _selected = result);
   }
 
   @override
   Widget build(BuildContext context) {
-    if (isLoading) return const Scaffold(backgroundColor: Colors.white, body: Center(child: CircularProgressIndicator()));
+    if (_loading) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+
+    final active = _selected ?? _home;
+    final univName = active?.univName ?? ((_userUniv ?? '').isEmpty ? '未設定' : _userUniv!);
+    final campusName = active?.campusName ??
+        (campusLabel(_userCampus).isEmpty ? 'キャンパス未設定' : campusLabel(_userCampus));
 
     return Scaffold(
-      backgroundColor: Colors.white,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        title: const Text.rich(
-          TextSpan(
-            children: [
-              TextSpan(
-                text: 'L',
-                style: TextStyle(
-                  fontFamily: 'Sarina',
-                  fontSize: 32,
-                  color: Color(0xFFFF4D4F), // ★最初のLだけ赤色にする
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              TextSpan(
-                text: 'ikla',
-                style: TextStyle(
-                  fontFamily: 'Sarina',
-                  fontSize: 32,
-                  color: Colors.black, // 残りの文字は黒
-                ),
-              ),
-            ],
-          ),
-        ),
-        centerTitle: false,
-        iconTheme: const IconThemeData(color: Colors.black),
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1.0),
-          child: Container(color: Colors.black, height: 1.0, margin: const EdgeInsets.symmetric(horizontal: 16)),
-        ),
-      ),
-      body: SingleChildScrollView(
-        child: Padding(
+      appBar: const LiklaAppBar(),
+      body: RefreshIndicator(
+        onRefresh: () async {
+          await _listKey.currentState?.refresh();
+        },
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.all(24.0),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(displayUnivName ?? '未設定', style: const TextStyle(fontSize: 36, fontWeight: FontWeight.bold, height: 1.2)),
-              Text(displayCampas ?? 'キャンパス未設定', style: const TextStyle(fontSize: 16, color: Colors.black87)),
+              Text(univName,
+                  style: const TextStyle(fontSize: 36, fontWeight: FontWeight.bold, height: 1.2)),
+              Text(campusName, style: const TextStyle(fontSize: 16, color: Colors.black87)),
               const SizedBox(height: 32),
-
-              if (activeUnivId == null)
-                const Text('大学情報がDBに登録されていません。')
+              if (_error != null)
+                Text(_error!)
+              else if (active == null)
+                const Text('このキャンパスの大学情報がDBに登録されていません。')
               else
-                StreamBuilder<QuerySnapshot>(
-                  stream: FirebaseFirestore.instance
-                      .collection('Gakusyoku')
-                      .where('univId', isEqualTo: activeUnivId)
-                      .snapshots(),
-                  builder: (context, snapshot) {
-                    if (snapshot.connectionState == ConnectionState.waiting) {
-                      return const Center(child: CircularProgressIndicator());
-                    }
-                    final docs = snapshot.data?.docs ?? [];
-                    if (docs.isEmpty) return const Text('このキャンパスの学食情報がありません。');
-
-                    return ListView.builder(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      itemCount: docs.length,
-                      itemBuilder: (context, index) {
-                        final data = docs[index].data() as Map<String, dynamic>;
-                        return _buildGakusyokuCard(data, isRecommended: index == 0);
-                      },
-                    );
-                  },
-                ),
-
+                _GakusyokuList(key: _listKey, univId: active.univId),
               const SizedBox(height: 24),
               Align(
                 alignment: Alignment.centerRight,
                 child: TextButton(
-                  onPressed: () {
-                    // ★エラーが起きていた箇所を正しいアニメーションコードに修正
-                    Navigator.push(
-                      context,
-                      PageRouteBuilder(
-                        pageBuilder: (context, animation, secondaryAnimation) => const UniversityListScreen(),
-                        transitionDuration: const Duration(milliseconds: 150),
-                        transitionsBuilder: (context, animation, secondaryAnimation, child) {
-                          const begin = Offset(1.0, 0.0);
-                          const end = Offset.zero;
-                          final tween = Tween(begin: begin, end: end).chain(CurveTween(curve: Curves.easeOutQuart));
-                          return SlideTransition(position: animation.drive(tween), child: child);
-                        },
-                      ),
-                    );
-                  },
+                  onPressed: _openUniversityList,
                   child: const Text('他の大学を見る ＞', style: TextStyle(color: Colors.blue, fontSize: 16)),
                 ),
               ),
-
-              // ★CSV入力用の裏画面へのリンク（他の大学を見るの下）
-              // const SizedBox(height: 16),
-              // Align(
-              //   alignment: Alignment.centerRight,
-              //   child: TextButton.icon(
-              //     onPressed: () {
-              //       Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminImportScreen()));
-              //     },
-              //     icon: const Icon(Icons.upload_file, color: Colors.grey, size: 16),
-              //     label: const Text('CSVインポート (開発用)', style: TextStyle(color: Colors.grey, fontSize: 12)),
-              //   ),
-              // ),
             ],
           ),
         ),
       ),
-      bottomNavigationBar: BottomNavigationBar(
-        currentIndex: 1, // ホーム画面
-        onTap: (index) {
-          if (index == 0) {
-            // マップへ（アニメーションなし）
-            Navigator.push(
-              context,
-              PageRouteBuilder(
-                pageBuilder: (_, __, ___) => const MapScreen(),
-                transitionDuration: Duration.zero,
-                reverseTransitionDuration: Duration.zero,
-              ),
+    );
+  }
+}
+
+/// 学食の一覧。待ち時間を一括で取得し、短い順に並べて先頭に「オススメ」を付ける。
+class _GakusyokuList extends StatefulWidget {
+  const _GakusyokuList({super.key, required this.univId});
+
+  final String univId;
+
+  @override
+  State<_GakusyokuList> createState() => _GakusyokuListState();
+}
+
+class _GakusyokuListState extends State<_GakusyokuList> {
+  late Stream<QuerySnapshot<Map<String, dynamic>>> _stream;
+  Future<Map<String, int?>>? _waits;
+  String _idsKey = '';
+  List<Gakusyoku> _items = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _stream = _createStream();
+  }
+
+  @override
+  void didUpdateWidget(covariant _GakusyokuList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.univId != widget.univId) {
+      _stream = _createStream();
+      _idsKey = '';
+      _waits = null;
+      _items = const [];
+    }
+  }
+
+  Stream<QuerySnapshot<Map<String, dynamic>>> _createStream() {
+    return FirebaseFirestore.instance
+        .collection('Gakusyoku')
+        .where('univId', isEqualTo: widget.univId)
+        .snapshots();
+  }
+
+  /// 待ち時間を取り直す（引っ張って更新）。
+  Future<void> refresh() async {
+    if (_items.isEmpty) return;
+    final future = CongestionService.instance.getEstimatedWaitTimes(
+      _items.map((g) => g.id),
+      forceRefresh: true,
+    );
+    setState(() => _waits = future);
+    await future;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: _stream,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) return const Text('学食情報を読み込めませんでした。');
+        if (!snapshot.hasData) {
+          return const Center(child: CircularProgressIndicator());
+        }
+
+        final items = snapshot.data!.docs
+            .map((doc) => Gakusyoku.fromMap(doc.data(), fallbackId: doc.id))
+            .toList();
+        if (items.isEmpty) return const Text('このキャンパスの学食情報がありません。');
+
+        // 学食の顔ぶれが変わったときだけ待ち時間を取り直す
+        _items = items;
+        final key = items.map((g) => g.id).join(',');
+        if (key != _idsKey) {
+          _idsKey = key;
+          _waits = CongestionService.instance.getEstimatedWaitTimes(items.map((g) => g.id));
+        }
+
+        return FutureBuilder<Map<String, int?>>(
+          future: _waits,
+          builder: (context, waitSnapshot) {
+            final waits = waitSnapshot.data;
+            // 更新中は前回の値を表示したままにし、初回だけ「...」を出す
+            final loading = waits == null && waitSnapshot.connectionState != ConnectionState.done;
+
+            final ordered = _sortByWait(items, waits);
+            String? recommendedId;
+            if (waits != null) {
+              for (final g in ordered) {
+                if (waits[g.id] != null) {
+                  recommendedId = g.id;
+                  break;
+                }
+              }
+            }
+
+            return Column(
+              children: [
+                for (final g in ordered)
+                  _GakusyokuCard(
+                    gakusyoku: g,
+                    waitMinutes: waits?[g.id],
+                    loading: loading,
+                    isRecommended: g.id == recommendedId,
+                  ),
+              ],
             );
-          } else if (index == 2) {
-            // マイページへ（アニメーションなし）
-            Navigator.push(
-              context,
-              PageRouteBuilder(
-                pageBuilder: (_, __, ___) => const MyPageScreen(),
-                transitionDuration: Duration.zero,
-                reverseTransitionDuration: Duration.zero,
-              ),
-            );
-          }
-        },
-        items: const [
-          BottomNavigationBarItem(icon: Icon(Icons.location_on, size: 32, color: Colors.black), label: ''),
-          BottomNavigationBarItem(icon: Icon(Icons.home, size: 40, color: Color(0xFFFF4D4F)), label: ''),
-          BottomNavigationBarItem(icon: Icon(Icons.person, size: 32, color: Colors.black), label: ''),
-        ],
-        showSelectedLabels: false,
-        showUnselectedLabels: false,
-      ),
+          },
+        );
+      },
     );
   }
 
-  Widget _buildGakusyokuCard(Map<String, dynamic> data, {required bool isRecommended}) {
-    final gakusyokuId = data['gakusyokuId'].toString();
-    final photoUrl = data['photo_reference_gakusyoku'];
+  /// 待ち時間の短い順（データなしは最後、同じ場合は元の順序）に並べる。
+  List<Gakusyoku> _sortByWait(List<Gakusyoku> items, Map<String, int?>? waits) {
+    if (waits == null) return items;
+    final indexed = items.asMap().entries.toList();
+    indexed.sort((a, b) {
+      final wa = waits[a.value.id];
+      final wb = waits[b.value.id];
+      if (wa == null && wb == null) return a.key.compareTo(b.key);
+      if (wa == null) return 1;
+      if (wb == null) return -1;
+      final c = wa.compareTo(wb);
+      return c != 0 ? c : a.key.compareTo(b.key);
+    });
+    return indexed.map((e) => e.value).toList();
+  }
+}
 
+class _GakusyokuCard extends StatelessWidget {
+  const _GakusyokuCard({
+    required this.gakusyoku,
+    required this.waitMinutes,
+    required this.loading,
+    required this.isRecommended,
+  });
+
+  final Gakusyoku gakusyoku;
+  final int? waitMinutes;
+  final bool loading;
+  final bool isRecommended;
+
+  @override
+  Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 32.0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(data['gakusyokuName'] ?? '食堂名なし', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          Text(gakusyoku.name, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
           const SizedBox(height: 16),
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
@@ -239,42 +303,31 @@ class _TopScreenState extends State<TopScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     if (isRecommended)
-                      const Text('💡オススメ！', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold, fontSize: 16)),
+                      const Text('💡オススメ！',
+                          style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold, fontSize: 16)),
                     const Text('待ち時間', style: TextStyle(fontSize: 14)),
-                    FutureBuilder<int?>(
-                      future: CongestionService().getEstimatedWaitTime(gakusyokuId),
-                      builder: (context, snapshot) {
-                        if (snapshot.connectionState == ConnectionState.waiting) {
-                          return const Text('...', style: TextStyle(fontSize: 32));
-                        }
-                        final waitTime = snapshot.data;
-                        return Row(
-                          crossAxisAlignment: CrossAxisAlignment.baseline,
-                          textBaseline: TextBaseline.alphabetic,
-                          children: [
-                            Text(waitTime?.toString() ?? '--', style: const TextStyle(fontSize: 56, fontWeight: FontWeight.bold)),
-                            const Text(' 分', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                          ],
-                        );
-                      },
+                    if (loading)
+                      const Text('...', style: TextStyle(fontSize: 32))
+                    else
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.baseline,
+                        textBaseline: TextBaseline.alphabetic,
+                        children: [
+                          Text(waitMinutes?.toString() ?? '--',
+                              style: const TextStyle(fontSize: 56, fontWeight: FontWeight.bold)),
+                          const Text(' 分', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                        ],
+                      ),
+                    Container(
+                      height: 1,
+                      color: Colors.black,
+                      width: double.infinity,
+                      margin: const EdgeInsets.only(right: 16),
                     ),
-                    Container(height: 1, color: Colors.black, width: double.infinity, margin: const EdgeInsets.only(right: 16)),
                   ],
                 ),
               ),
-              Container(
-                width: 150,
-                height: 100,
-                decoration: BoxDecoration(
-                  color: Colors.grey[200], // 画像がない場合の背景色
-                  borderRadius: BorderRadius.circular(16),
-                  image: (photoUrl != null && photoUrl.toString().startsWith('http'))
-                      ? DecorationImage(image: NetworkImage(photoUrl), fit: BoxFit.cover)
-                      : null,
-                ),
-                child: (photoUrl == null || !photoUrl.toString().startsWith('http'))
-                    ? const Icon(Icons.restaurant, color: Colors.grey, size: 40) : null,
-              ),
+              NetworkPhoto(url: gakusyoku.photoUrl, width: 150, height: 100),
             ],
           ),
         ],

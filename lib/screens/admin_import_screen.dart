@@ -24,13 +24,13 @@ class _AdminImportScreenState extends State<AdminImportScreen> {
         if (col.length < 3) continue;
 
         if (collection == 'University') {
-          await FirebaseFirestore.instance.collection('University').add({
+          await FirebaseFirestore.instance.collection('University').doc(col[0].trim()).set({
             'univId': col[0].trim(),
             'univname': col[1].trim(),
             'campas': col[2].trim(),
           });
         } else if (collection == 'Gakusyoku') {
-          await FirebaseFirestore.instance.collection('Gakusyoku').add({
+          await FirebaseFirestore.instance.collection('Gakusyoku').doc(col[0].trim()).set({
             'gakusyokuId': col[0].trim(),
             'gakusyokuName': col[1].trim(), // 【修正完了】B列を名前に
             'univId': col[2].trim(),        // 【修正完了】C列をunivIdに

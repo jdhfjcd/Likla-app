@@ -1,65 +1,68 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:google_sign_in/google_sign_in.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 
+/// 認証まわりの処理。失敗時は例外を投げるので、呼び出し側で [messageFor] を使って表示する。
 class AuthService {
-  final FirebaseAuth _auth = FirebaseAuth.instance;
-  final GoogleSignIn _googleSignIn = GoogleSignIn();
+  AuthService({FirebaseAuth? auth, GoogleSignIn? googleSignIn})
+      : _auth = auth ?? FirebaseAuth.instance,
+        _googleSignIn = googleSignIn ?? GoogleSignIn();
 
-  // Googleログイン処理
+  final FirebaseAuth _auth;
+  final GoogleSignIn _googleSignIn;
+
+  /// Google ログイン。ユーザーが選択をキャンセルした場合は null。
   Future<User?> signInWithGoogle() async {
-    try {
-      final GoogleSignInAccount? googleUser = await _googleSignIn.signIn();
-      if (googleUser == null) return null;
+    final googleUser = await _googleSignIn.signIn();
+    if (googleUser == null) return null;
 
-      final GoogleSignInAuthentication googleAuth = await googleUser.authentication;
-      final AuthCredential credential = GoogleAuthProvider.credential(
-        accessToken: googleAuth.accessToken,
-        idToken: googleAuth.idToken,
-      );
-
-      final UserCredential userCredential = await _auth.signInWithCredential(credential);
-
-      if (userCredential.user != null) {
-        await _saveUserToFirestore(userCredential.user!);
-      }
-      return userCredential.user;
-    } catch (e) {
-      print("Googleログインエラー: $e");
-      return null;
-    }
+    final googleAuth = await googleUser.authentication;
+    final credential = GoogleAuthProvider.credential(
+      accessToken: googleAuth.accessToken,
+      idToken: googleAuth.idToken,
+    );
+    final userCredential = await _auth.signInWithCredential(credential);
+    final user = userCredential.user;
+    if (user != null) await _saveUserToFirestore(user);
+    return user;
   }
 
-  // メール/パスワード新規登録処理
+  /// メールアドレスとパスワードでログイン。
+  Future<User?> signInWithEmail(String email, String password) async {
+    final credential = await _auth.signInWithEmailAndPassword(
+      email: email.trim(),
+      password: password,
+    );
+    return credential.user;
+  }
+
+  /// メールアドレスとパスワードで新規登録。
   Future<User?> signUpWithEmail(String email, String password) async {
-    try {
-      final credential = await _auth.createUserWithEmailAndPassword(
-        email: email,
-        password: password,
-      );
-
-      if (credential.user != null) {
-        await _saveUserToFirestore(credential.user!);
-      }
-      return credential.user;
-    } catch (e) {
-      print("新規登録エラー: $e");
-      return null;
-    }
+    final credential = await _auth.createUserWithEmailAndPassword(
+      email: email.trim(),
+      password: password,
+    );
+    final user = credential.user;
+    if (user != null) await _saveUserToFirestore(user);
+    return user;
   }
 
-  // Firestoreへ初期データを保存する共通処理
+  /// パスワード再設定メールを送る。
+  Future<void> sendPasswordReset(String email) {
+    return _auth.sendPasswordResetEmail(email: email.trim());
+  }
+
+  /// Firestore へ初期データを保存する共通処理（まだ無い場合のみ）。
   Future<void> _saveUserToFirestore(User user) async {
     final userRef = FirebaseFirestore.instance.collection('users').doc(user.uid);
     final doc = await userRef.get();
-
-    // まだデータがない場合のみ初期化する
     if (!doc.exists) {
       await userRef.set({
         'uid': user.uid,
         'email': user.email,
         'createdAt': FieldValue.serverTimestamp(),
-        'universityId': '', // ここが空文字であることが main.dart のトリガーになる
+        'universityId': '', // 空文字の間はプロフィール入力画面が表示される（main.dart の AuthGate）
+        'username': '',
         'displayName': '',
         'campus': '',
         'grade': '',
@@ -67,9 +70,29 @@ class AuthService {
     }
   }
 
-  // ログアウト処理
+  /// ログアウト（Google のセッションも破棄する）。
   Future<void> signOut() async {
     await _googleSignIn.signOut();
     await _auth.signOut();
+  }
+
+  /// 例外をユーザー向けの日本語メッセージに変換する。
+  static String messageFor(Object error) {
+    if (error is FirebaseAuthException) {
+      return switch (error.code) {
+        'invalid-email' => 'メールアドレスの形式が正しくありません。',
+        'user-disabled' => 'このアカウントは無効になっています。',
+        'user-not-found' ||
+        'wrong-password' ||
+        'invalid-credential' =>
+          'メールアドレスまたはパスワードが正しくありません。',
+        'email-already-in-use' => 'このメールアドレスは既に登録されています。',
+        'weak-password' => 'パスワードは6文字以上にしてください。',
+        'network-request-failed' => 'ネットワークに接続できません。通信環境を確認してください。',
+        'too-many-requests' => '試行回数が多すぎます。しばらくしてからお試しください。',
+        _ => 'エラーが発生しました（${error.code}）。',
+      };
+    }
+    return 'エラーが発生しました。時間をおいて再度お試しください。';
   }
 }

@@ -2,6 +2,12 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../models/campus.dart';
+import '../utils/helpers.dart';
+import '../widgets/campus_selector.dart';
+import '../widgets/labeled_dropdown.dart';
+
+/// 初回ログイン時のプロフィール入力画面。
 class ProfileInputScreen extends StatefulWidget {
   const ProfileInputScreen({super.key});
 
@@ -10,58 +16,91 @@ class ProfileInputScreen extends StatefulWidget {
 }
 
 class _ProfileInputScreenState extends State<ProfileInputScreen> {
-  final nameController = TextEditingController();
-  String? selectedUniv;
-  String? selectedCampus;
-  String? selectedGrade;
+  static const _grades = ['1', '2', '3', '4', 'M1', 'M2'];
 
-  final Map<String, List<String>> univCampuses = {
-    '明治大学': ['和泉', '駿河台', '中野'],
-    '青山学院大学': ['青山', '相模原'],
-    '立教大学': ['池袋', '新座'],
-    '中央大学': ['多摩', '後楽園', '市ヶ谷'],
-    '法政大学': ['市ヶ谷', '多摩', '小金井'],
-  };
+  final _nameController = TextEditingController();
+  Campus? _campus;
+  String? _grade;
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    super.dispose();
+  }
 
   Future<void> _saveProfile() async {
     final uid = FirebaseAuth.instance.currentUser?.uid;
+    final campus = _campus;
     if (uid == null) return;
-    await FirebaseFirestore.instance.collection('users').doc(uid).set({
-      'displayName': nameController.text,
-      'universityId': selectedUniv,
-      'campus': selectedCampus,
-      'grade': selectedGrade,
-    }, SetOptions(merge: true));
+    if (campus == null) {
+      showSnack(context, '大学とキャンパスを選択してください。');
+      return;
+    }
+
+    setState(() => _saving = true);
+    try {
+      final name = _nameController.text.trim();
+      // 保存に成功すると AuthGate がホーム画面に切り替える
+      await FirebaseFirestore.instance.collection('users').doc(uid).set({
+        'username': name,
+        'displayName': name,
+        'universityId': campus.univName,
+        'campus': campus.campusName,
+        'grade': _grade ?? '',
+      }, SetOptions(merge: true));
+    } catch (e) {
+      debugPrint('プロフィール保存エラー: $e');
+      if (mounted) showSnack(context, '保存に失敗しました。通信環境を確認してもう一度お試しください。');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: Padding(
-        padding: const EdgeInsets.all(32.0),
-        child: Column(
-          children: [
-            TextField(controller: nameController, decoration: const InputDecoration(hintText: 'ユーザーネーム')),
-            DropdownButtonFormField<String>(
-              hint: const Text('大学'),
-              value: selectedUniv,
-              items: univCampuses.keys.map((u) => DropdownMenuItem(value: u, child: Text(u))).toList(),
-              onChanged: (val) => setState(() { selectedUniv = val; selectedCampus = null; }),
-            ),
-            DropdownButtonFormField<String>(
-              hint: const Text('キャンパス'),
-              value: selectedCampus,
-              items: (univCampuses[selectedUniv] ?? []).map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
-              onChanged: (val) => setState(() => selectedCampus = val),
-            ),
-            DropdownButtonFormField<String>(
-              hint: const Text('学年'),
-              value: selectedGrade,
-              items: ['1', '2', '3', '4', 'M1', 'M2'].map((g) => DropdownMenuItem(value: g, child: Text(g))).toList(),
-              onChanged: (val) => setState(() => selectedGrade = val),
-            ),
-            ElevatedButton(onPressed: _saveProfile, child: const Text('次へ')),
-          ],
+      backgroundColor: Colors.white,
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(32.0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text('プロフィール', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 24),
+              TextField(
+                controller: _nameController,
+                decoration: const InputDecoration(
+                  labelText: 'ユーザーネーム',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 16),
+              CampusSelector(onChanged: (campus) => setState(() => _campus = campus)),
+              const SizedBox(height: 16),
+              LabeledDropdown(
+                label: '学年',
+                value: _grade,
+                items: _grades,
+                onChanged: (value) => setState(() => _grade = value),
+              ),
+              const SizedBox(height: 32),
+              SizedBox(
+                height: 50,
+                child: ElevatedButton(
+                  onPressed: (_saving || _campus == null) ? null : _saveProfile,
+                  child: _saving
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('次へ'),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

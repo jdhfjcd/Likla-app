@@ -1,77 +1,65 @@
 import 'package:flutter/material.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'top_screen.dart';
 
-class UniversityListScreen extends StatelessWidget {
+import '../models/campus.dart';
+import '../services/university_repository.dart';
+import '../widgets/likla_app_bar.dart';
+import '../widgets/network_photo.dart';
+
+/// 大学・キャンパスの一覧。タップしたキャンパスを [Navigator.pop] で呼び出し元に返す。
+class UniversityListScreen extends StatefulWidget {
   const UniversityListScreen({super.key});
+
+  @override
+  State<UniversityListScreen> createState() => _UniversityListScreenState();
+}
+
+class _UniversityListScreenState extends State<UniversityListScreen> {
+  late Future<List<Campus>> _future;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = UniversityRepository.instance.fetchAll();
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.white,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios, color: Colors.black),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: const Text.rich(
-          TextSpan(
-            children: [
-              TextSpan(
-                text: 'L',
-                style: TextStyle(
-                  fontFamily: 'Sarina',
-                  fontSize: 32,
-                  color: Color(0xFFFF4D4F), // ★最初のLだけ赤色にする
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              TextSpan(
-                text: 'ikla',
-                style: TextStyle(
-                  fontFamily: 'Sarina',
-                  fontSize: 32,
-                  color: Colors.black, // 残りの文字は黒
-                ),
-              ),
-            ],
-          ),
-        ),
-        centerTitle: false,
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1.0),
-          child: Container(color: Colors.black, height: 1.0, margin: const EdgeInsets.symmetric(horizontal: 16)),
-        ),
-      ),
-      body: StreamBuilder<QuerySnapshot>(
-        stream: FirebaseFirestore.instance.collection('University').snapshots(),
+      appBar: const LiklaAppBar(automaticallyImplyLeading: true),
+      body: FutureBuilder<List<Campus>>(
+        future: _future,
         builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
+          if (snapshot.hasError) {
+            return Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text('大学の一覧を読み込めませんでした。'),
+                  TextButton(
+                    onPressed: () => setState(
+                      () => _future = UniversityRepository.instance.fetchAll(refresh: true),
+                    ),
+                    child: const Text('再読み込み'),
+                  ),
+                ],
+              ),
+            );
           }
-          final docs = snapshot.data?.docs ?? [];
+          if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
 
-          // univname でグループ化
-          final Map<String, List<Map<String, dynamic>>> groupedUnivs = {};
-          for (var doc in docs) {
-            final data = doc.data() as Map<String, dynamic>;
-            final univName = data['univname']?.toString() ?? '不明';
-            if (!groupedUnivs.containsKey(univName)) {
-              groupedUnivs[univName] = [];
-            }
-            groupedUnivs[univName]!.add(data);
+          // 大学名ごとにキャンパスをまとめる
+          final grouped = <String, List<Campus>>{};
+          for (final campus in snapshot.data!) {
+            grouped.putIfAbsent(campus.univName, () => []).add(campus);
           }
-
-          final univNames = groupedUnivs.keys.toList();
+          final univNames = grouped.keys.toList();
 
           return ListView.builder(
             padding: const EdgeInsets.all(24.0),
             itemCount: univNames.length,
             itemBuilder: (context, index) {
               final univName = univNames[index];
-              final campuses = groupedUnivs[univName]!;
+              final campuses = grouped[univName]!;
 
               return Padding(
                 padding: const EdgeInsets.only(bottom: 40.0),
@@ -85,55 +73,24 @@ class UniversityListScreen extends StatelessWidget {
                       child: ListView.builder(
                         scrollDirection: Axis.horizontal,
                         itemCount: campuses.length,
-                        itemBuilder: (context, cIndex) {
-                          final campusData = campuses[cIndex];
-                          final univId = campusData['univId'].toString();
-                          final campasName = campusData['campas'].toString();
-                          final photoUrl = campusData['photo_reference_campas'];
-
+                        itemBuilder: (context, i) {
+                          final campus = campuses[i];
                           return GestureDetector(
-                            onTap: () {
-                              // ★ ここを修正しました！
-                              // 画面の重なり（無限スタック）を防ぎ、サクッとTopScreenへ切り替えます
-                              Navigator.pushAndRemoveUntil(
-                                context,
-                                PageRouteBuilder(
-                                  pageBuilder: (context, animation, secondaryAnimation) => TopScreen(
-                                    targetUnivId: univId,
-                                    targetUnivName: univName,
-                                    targetCampas: campasName,
-                                  ),
-                                  transitionDuration: const Duration(milliseconds: 150),
-                                  transitionsBuilder: (context, animation, secondaryAnimation, child) {
-                                    // 右からシャープにスライドイン
-                                    const begin = Offset(1.0, 0.0);
-                                    const end = Offset.zero;
-                                    final tween = Tween(begin: begin, end: end).chain(CurveTween(curve: Curves.easeOutQuart));
-                                    return SlideTransition(position: animation.drive(tween), child: child);
-                                  },
-                                ),
-                                    (route) => false, // これまでの画面スタックをすべて破棄
-                              );
-                            },
+                            onTap: () => Navigator.pop(context, campus),
                             child: Padding(
                               padding: const EdgeInsets.only(right: 24.0),
                               child: Column(
                                 children: [
-                                  Container(
+                                  NetworkPhoto(
+                                    url: campus.photoUrl,
                                     width: 100,
                                     height: 100,
-                                    decoration: BoxDecoration(
-                                      color: Colors.grey[200],
-                                      shape: BoxShape.circle,
-                                      image: (photoUrl != null && photoUrl.toString().startsWith('http'))
-                                          ? DecorationImage(image: NetworkImage(photoUrl), fit: BoxFit.cover)
-                                          : null,
-                                    ),
-                                    child: (photoUrl == null || !photoUrl.toString().startsWith('http'))
-                                        ? const Icon(Icons.school, color: Colors.grey, size: 40) : null,
+                                    circle: true,
+                                    placeholderIcon: Icons.school,
                                   ),
                                   const SizedBox(height: 8),
-                                  Text(campasName, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                                  Text(campus.campusName,
+                                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                                 ],
                               ),
                             ),
