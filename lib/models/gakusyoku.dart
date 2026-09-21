@@ -1,25 +1,26 @@
-// lib/models/gakusyoku.dart
+import '../utils/helpers.dart';
 
+/// Firestore `Gakusyoku` コレクションの1ドキュメント（学食）。
 class Gakusyoku {
-  final String id;           // FirestoreのドキュメントID
-  final String name;         // 食堂名
-  final String univId;       // 大学ID
-  final int crowdLevel;      // 混雑度 (1〜5)
-
-  Gakusyoku({
+  const Gakusyoku({
     required this.id,
     required this.name,
     required this.univId,
-    required this.crowdLevel,
+    this.photoUrl,
   });
 
-  // Firestoreからデータを読み込むための「変換器」
-  factory Gakusyoku.fromFirestore(Map<String, dynamic> data, String id) {
+  /// `gakusyokuId`（Congestion コレクションとの紐付けに使う）
+  final String id;
+  final String name;
+  final String univId;
+  final String? photoUrl;
+
+  factory Gakusyoku.fromMap(Map<String, dynamic> data, {String fallbackId = ''}) {
     return Gakusyoku(
-      id: id,
-      name: data['name'] ?? '名前なし',
-      univId: data['univId'] ?? '',
-      crowdLevel: data['crowdLevel'] ?? 1,
+      id: data['gakusyokuId']?.toString() ?? fallbackId,
+      name: data['gakusyokuName']?.toString() ?? '食堂名なし',
+      univId: data['univId']?.toString() ?? '',
+      photoUrl: httpUrlOrNull(data['photo_reference_gakusyoku']),
     );
   }
 }
