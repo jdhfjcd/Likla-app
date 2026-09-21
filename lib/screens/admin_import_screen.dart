@@ -38,9 +38,9 @@ class _AdminImportScreenState extends State<AdminImportScreen> {
           });
         }
       }
-      setState(() => status = "$collection のインポート完了！");
+      if (mounted) setState(() => status = "$collection のインポート完了！");
     } catch (e) {
-      setState(() => status = "エラー発生: $e");
+      if (mounted) setState(() => status = "エラー発生: $e");
     }
   }
 
