@@ -6,6 +6,8 @@
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>現在地の周辺にあるお店をマップに表示するために、位置情報を使用します。</string>
 	<key>CFBundleDisplayName</key>
 	<string>Likla</string>
 	<key>CFBundleExecutable</key>
