@@ -56,3 +56,5 @@ ios/Runner/GoogleService-Info.plist
 .env
 lib/firebase_options.dart
 android/local.properties
+# API キー（iOS）
+ios/Flutter/Secrets.xcconfig
