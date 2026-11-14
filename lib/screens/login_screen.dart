@@ -16,6 +16,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _password = TextEditingController();
   final _auth = AuthService();
   bool _busy = false;
+  bool _obscurePassword = true;
 
   @override
   void dispose() {
@@ -110,9 +111,17 @@ class _LoginScreenState extends State<LoginScreen> {
                     const SizedBox(height: 16),
                     TextField(
                       controller: _password,
-                      obscureText: true,
+                      obscureText: _obscurePassword,
                       autofillHints: const [AutofillHints.password],
-                      decoration: _fieldDecoration('パスワード'),
+                      decoration: _fieldDecoration('パスワード').copyWith(
+                        suffixIcon: IconButton(
+                          icon: Icon(
+                            _obscurePassword ? Icons.visibility_off : Icons.visibility,
+                            color: Colors.black54,
+                          ),
+                          onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                        ),
+                      ),
                       onSubmitted: (_) => _signInWithEmail(),
                     ),
                     Align(
@@ -125,7 +134,6 @@ class _LoginScreenState extends State<LoginScreen> {
                     ElevatedButton(
                       onPressed: _busy ? null : _signInWithEmail,
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFFFF9E9E),
                         minimumSize: const Size(double.infinity, 50),
                       ),
                       child: _busy

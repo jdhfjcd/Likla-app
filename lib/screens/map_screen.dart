@@ -143,6 +143,7 @@ class _MapScreenState extends State<MapScreen> {
       body: Stack(
         children: [
           _buildMap(),
+          if (_currentPosition != null) _buildRecenterButton(),
           if (_currentPosition != null) _buildSearchBar(),
           _buildPopupCard(),
         ],
@@ -207,6 +208,11 @@ class _MapScreenState extends State<MapScreen> {
       if (text.isNotEmpty) _searchPlaces(text);
     }
 
+    void close() {
+      _searchController.clear();
+      setState(() => _showSearchBar = false);
+    }
+
     return Positioned(
       top: 16,
       right: 16,
@@ -227,6 +233,11 @@ class _MapScreenState extends State<MapScreen> {
               ),
               child: Row(
                 children: [
+                  IconButton(
+                    icon: const Icon(Icons.close, color: Colors.black54),
+                    tooltip: '検索を閉じる',
+                    onPressed: close,
+                  ),
                   Expanded(
                     child: TextField(
                       controller: _searchController,
@@ -234,7 +245,7 @@ class _MapScreenState extends State<MapScreen> {
                       decoration: const InputDecoration(
                         hintText: 'ジャンルを検索',
                         border: InputBorder.none,
-                        contentPadding: EdgeInsets.symmetric(horizontal: 24),
+                        contentPadding: EdgeInsets.symmetric(horizontal: 8),
                       ),
                       onSubmitted: (_) => submit(),
                     ),
@@ -247,6 +258,7 @@ class _MapScreenState extends State<MapScreen> {
                             child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black),
                           )
                         : const Icon(Icons.search, size: 28),
+                    tooltip: '検索する',
                     onPressed: submit,
                   ),
                   const SizedBox(width: 8),
@@ -254,11 +266,37 @@ class _MapScreenState extends State<MapScreen> {
               ),
             )
           : FloatingActionButton(
+              heroTag: 'likla-search-fab',
               backgroundColor: Colors.white,
               elevation: 4,
               child: const Icon(Icons.search, color: Colors.black, size: 28),
               onPressed: () => setState(() => _showSearchBar = true),
             ),
+    );
+  }
+
+  /// 左上に配置する「現在地に戻る」ボタン（地図を動かした後の復帰用）
+  Widget _buildRecenterButton() {
+    return Positioned(
+      top: 16,
+      left: 16,
+      child: FloatingActionButton(
+        heroTag: 'likla-recenter-fab',
+        mini: true,
+        backgroundColor: Colors.white,
+        elevation: 4,
+        tooltip: '現在地に戻る',
+        onPressed: _recenterOnCurrentPosition,
+        child: const Icon(Icons.my_location, color: Colors.black),
+      ),
+    );
+  }
+
+  void _recenterOnCurrentPosition() {
+    final position = _currentPosition;
+    if (position == null) return;
+    _mapController?.animateCamera(
+      CameraUpdate.newLatLng(LatLng(position.latitude, position.longitude)),
     );
   }
 

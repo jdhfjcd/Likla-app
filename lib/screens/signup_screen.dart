@@ -14,6 +14,7 @@ class _SignupScreenState extends State<SignupScreen> {
   final _email = TextEditingController();
   final _password = TextEditingController();
   bool _busy = false;
+  bool _obscurePassword = true;
 
   @override
   void dispose() {
@@ -62,11 +63,18 @@ class _SignupScreenState extends State<SignupScreen> {
             const SizedBox(height: 16),
             TextField(
               controller: _password,
-              obscureText: true,
+              obscureText: _obscurePassword,
               autofillHints: const [AutofillHints.newPassword],
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 hintText: 'パスワード（6文字以上）',
-                border: OutlineInputBorder(),
+                border: const OutlineInputBorder(),
+                suffixIcon: IconButton(
+                  icon: Icon(
+                    _obscurePassword ? Icons.visibility_off : Icons.visibility,
+                    color: Colors.black54,
+                  ),
+                  onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                ),
               ),
               onSubmitted: (_) => _signUp(),
             ),
@@ -74,7 +82,6 @@ class _SignupScreenState extends State<SignupScreen> {
             ElevatedButton(
               onPressed: _busy ? null : _signUp,
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFFF4D4F),
                 minimumSize: const Size(double.infinity, 50),
               ),
               child: _busy
