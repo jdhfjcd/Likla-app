@@ -25,7 +25,7 @@ class PlacesService {
   static const _host = 'maps.googleapis.com';
   static const _timeout = Duration(seconds: 10);
 
-  String get _apiKey => dotenv.env['GOOGLE_MAPS_API_KEY'] ?? '';
+  String get _apiKey => dotenv.env['PLACES_API_KEY'] ?? '';
 
   /// 現在地の周辺（半径1.5km）を [query] で検索する。
   Future<List<Place>> searchNearby(String query, double lat, double lng) async {
