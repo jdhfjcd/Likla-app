@@ -1,29 +1,56 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:likla/models/campus.dart';
 import 'package:likla/models/gakusyoku.dart';
 import 'package:likla/models/place.dart';
+import 'package:likla/screens/top_screen.dart';
 import 'package:likla/services/congestion_service.dart';
 import 'package:likla/services/university_repository.dart';
 import 'package:likla/utils/helpers.dart';
 
 void main() {
-  group('CongestionService.estimate', () {
-    // 2026-09-21 は月曜日
-    final now = DateTime(2026, 9, 21, 12, 0);
+  group('混み具合', () {
+    final now = DateTime(2026, 11, 16, 12, 30);
+    LiveCongestion live(CongestionLevel level, int minutesAgo) => LiveCongestion(
+          level: level,
+          reports: 1,
+          updatedAt: now.subtract(Duration(minutes: minutesAgo)),
+        );
 
-    test('同じ曜日・前後15分以内の記録だけを平均する', () {
-      final records = [
-        WaitRecord(DateTime(2026, 9, 14, 12, 10), 10), // 月曜・+10分 → 対象
-        WaitRecord(DateTime(2026, 9, 7, 11, 50), 20), // 月曜・-10分 → 対象
-        WaitRecord(DateTime(2026, 9, 15, 12, 0), 99), // 火曜 → 除外
-        WaitRecord(DateTime(2026, 9, 14, 13, 0), 99), // 月曜だが1時間後 → 除外
-      ];
-      expect(CongestionService.estimate(records, now), 15);
+    test('スタンプと待ち時間の対応', () {
+      expect(CongestionLevel.values.map((l) => l.minutes), [0, 5, 10, 15, 20]);
+      expect(CongestionLevel.packed.minutesLabel, '20分以上');
+      expect(CongestionLevel.fromValue(2), CongestionLevel.moderate);
+      expect(CongestionLevel.fromValue(9), isNull);
     });
 
-    test('該当する記録がなければ null（0分ではない）', () {
-      expect(CongestionService.estimate(const [], now), isNull);
-      expect(CongestionService.estimate([WaitRecord(DateTime(2026, 9, 15, 12, 0), 5)], now), isNull);
+    test('Firestore の live を読める・壊れていれば null', () {
+      final parsed = LiveCongestion.fromMap({
+        'level': 3,
+        'reports': 2,
+        'updatedAt': Timestamp.fromDate(now),
+      });
+      expect(parsed?.level, CongestionLevel.busy);
+      expect(parsed?.reports, 2);
+      expect(LiveCongestion.fromMap({'level': 3}), isNull);
+      expect(LiveCongestion.fromMap(null), isNull);
+    });
+
+    test('20分を過ぎた報告は古いとみなす', () {
+      expect(live(CongestionLevel.busy, 20).isFresh(now), isTrue);
+      expect(live(CongestionLevel.busy, 21).isFresh(now), isFalse);
+      expect(live(CongestionLevel.busy, 3).describe(now), '3分前・1人が報告');
+    });
+
+    test('空いている順に並べ、報告がない・古い学食は最後', () {
+      Gakusyoku g(String id, LiveCongestion? l) => Gakusyoku(id: id, name: id, univId: '1', live: l);
+      final sorted = sortByCongestion([
+        g('none', null),
+        g('busy', live(CongestionLevel.busy, 1)),
+        g('stale', live(CongestionLevel.empty, 30)),
+        g('quiet', live(CongestionLevel.quiet, 5)),
+      ], now);
+      expect(sorted.map((e) => e.id), ['quiet', 'busy', 'none', 'stale']);
     });
   });
 

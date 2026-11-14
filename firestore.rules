@@ -1,0 +1,49 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    // ユーザー情報とお気に入りは本人だけが読み書きできる
+    match /users/{uid} {
+      allow read, write: if isOwner(uid);
+
+      match /favorites/{placeId} {
+        allow read, write: if isOwner(uid);
+      }
+    }
+
+    // 大学・学食のマスタデータは読み取り専用（更新は管理者が Admin SDK で行う）。
+    // Gakusyoku の `live`（今の混み具合）は Cloud Functions だけが書き込む。
+    match /University/{id} {
+      allow read: if signedIn();
+    }
+
+    match /Gakusyoku/{id} {
+      allow read: if signedIn();
+    }
+
+    // 混み具合スタンプ。作成だけ許可し、読み取り・変更・削除はできない。
+    // 集計は Cloud Functions（functions/index.js）が行う。
+    match /Congestion/{reportId} {
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['gakusyokuId', 'level', 'uid', 'created_at'])
+        && request.resource.data.keys().hasAll(['gakusyokuId', 'level', 'uid', 'created_at'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.gakusyokuId is string
+        && request.resource.data.gakusyokuId.size() > 0
+        && request.resource.data.gakusyokuId.size() <= 20
+        && request.resource.data.level is int
+        && request.resource.data.level >= 0
+        && request.resource.data.level <= 4
+        && request.resource.data.created_at == request.time;
+    }
+  }
+}

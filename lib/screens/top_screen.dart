@@ -147,7 +147,7 @@ class _TopScreenState extends State<TopScreen> {
   }
 }
 
-/// 学食の一覧。待ち時間を一括で取得し、短い順に並べて先頭に「オススメ」を付ける。
+/// 学食の一覧。今の混み具合（みんなのスタンプ）が空いている順に並べ、先頭に「オススメ」を付ける。
 class _GakusyokuList extends StatefulWidget {
   const _GakusyokuList({super.key, required this.univId});
 
@@ -159,25 +159,28 @@ class _GakusyokuList extends StatefulWidget {
 
 class _GakusyokuListState extends State<_GakusyokuList> {
   late Stream<QuerySnapshot<Map<String, dynamic>>> _stream;
-  Future<Map<String, int?>>? _waits;
-  String _idsKey = '';
-  List<Gakusyoku> _items = const [];
+  Timer? _ticker;
 
   @override
   void initState() {
     super.initState();
     _stream = _createStream();
+    // 「◯分前」の表示と、古くなった報告を消すために1分ごとに描き直す
+    _ticker = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (mounted) setState(() {});
+    });
   }
 
   @override
   void didUpdateWidget(covariant _GakusyokuList oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.univId != widget.univId) {
-      _stream = _createStream();
-      _idsKey = '';
-      _waits = null;
-      _items = const [];
-    }
+    if (oldWidget.univId != widget.univId) _stream = _createStream();
+  }
+
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    super.dispose();
   }
 
   Stream<QuerySnapshot<Map<String, dynamic>>> _createStream() {
@@ -187,15 +190,9 @@ class _GakusyokuListState extends State<_GakusyokuList> {
         .snapshots();
   }
 
-  /// 待ち時間を取り直す（引っ張って更新）。
+  /// 引っ張って更新。データはリアルタイムで届くので、表示の時刻だけ更新する。
   Future<void> refresh() async {
-    if (_items.isEmpty) return;
-    final future = CongestionService.instance.getEstimatedWaitTimes(
-      _items.map((g) => g.id),
-      forceRefresh: true,
-    );
-    setState(() => _waits = future);
-    await future;
+    setState(() {});
   }
 
   @override
@@ -213,81 +210,67 @@ class _GakusyokuListState extends State<_GakusyokuList> {
             .toList();
         if (items.isEmpty) return const Text('このキャンパスの学食情報がありません。');
 
-        // 学食の顔ぶれが変わったときだけ待ち時間を取り直す
-        _items = items;
-        final key = items.map((g) => g.id).join(',');
-        if (key != _idsKey) {
-          _idsKey = key;
-          _waits = CongestionService.instance.getEstimatedWaitTimes(items.map((g) => g.id));
-        }
+        final now = DateTime.now();
+        LiveCongestion? freshLive(Gakusyoku g) =>
+            (g.live != null && g.live!.isFresh(now)) ? g.live : null;
 
-        return FutureBuilder<Map<String, int?>>(
-          future: _waits,
-          builder: (context, waitSnapshot) {
-            final waits = waitSnapshot.data;
-            // 更新中は前回の値を表示したままにし、初回だけ「...」を出す
-            final loading = waits == null && waitSnapshot.connectionState != ConnectionState.done;
+        final ordered = sortByCongestion(items, now);
+        final recommended = ordered.where((g) => freshLive(g) != null).firstOrNull;
 
-            final ordered = _sortByWait(items, waits);
-            String? recommendedId;
-            if (waits != null) {
-              for (final g in ordered) {
-                if (waits[g.id] != null) {
-                  recommendedId = g.id;
-                  break;
-                }
-              }
-            }
-
-            return Column(
-              children: [
-                for (final g in ordered)
-                  _GakusyokuCard(
-                    gakusyoku: g,
-                    waitMinutes: waits?[g.id],
-                    loading: loading,
-                    isRecommended: g.id == recommendedId,
-                  ),
-              ],
-            );
-          },
+        return Column(
+          children: [
+            for (final g in ordered)
+              _GakusyokuCard(
+                gakusyoku: g,
+                live: freshLive(g),
+                now: now,
+                isRecommended: g.id == recommended?.id,
+              ),
+          ],
         );
       },
     );
   }
+}
 
-  /// 待ち時間の短い順（データなしは最後、同じ場合は元の順序）に並べる。
-  List<Gakusyoku> _sortByWait(List<Gakusyoku> items, Map<String, int?>? waits) {
-    if (waits == null) return items;
-    final indexed = items.asMap().entries.toList();
-    indexed.sort((a, b) {
-      final wa = waits[a.value.id];
-      final wb = waits[b.value.id];
-      if (wa == null && wb == null) return a.key.compareTo(b.key);
-      if (wa == null) return 1;
-      if (wb == null) return -1;
-      final c = wa.compareTo(wb);
-      return c != 0 ? c : a.key.compareTo(b.key);
-    });
-    return indexed.map((e) => e.value).toList();
+/// 今の混み具合が空いている順（最近の報告がない学食は最後、同じなら元の順序）に並べる。
+List<Gakusyoku> sortByCongestion(List<Gakusyoku> items, DateTime now) {
+  int? levelOf(Gakusyoku g) {
+    final live = g.live;
+    return (live != null && live.isFresh(now)) ? live.level.value : null;
   }
+
+  final indexed = items.asMap().entries.toList();
+  indexed.sort((a, b) {
+    final la = levelOf(a.value);
+    final lb = levelOf(b.value);
+    if (la == null && lb == null) return a.key.compareTo(b.key);
+    if (la == null) return 1;
+    if (lb == null) return -1;
+    final c = la.compareTo(lb);
+    return c != 0 ? c : a.key.compareTo(b.key);
+  });
+  return indexed.map((e) => e.value).toList();
 }
 
 class _GakusyokuCard extends StatelessWidget {
   const _GakusyokuCard({
     required this.gakusyoku,
-    required this.waitMinutes,
-    required this.loading,
+    required this.live,
+    required this.now,
     required this.isRecommended,
   });
 
   final Gakusyoku gakusyoku;
-  final int? waitMinutes;
-  final bool loading;
+
+  /// 最近（20分以内）の報告から集計した混み具合。なければ null
+  final LiveCongestion? live;
+  final DateTime now;
   final bool isRecommended;
 
   @override
   Widget build(BuildContext context) {
+    final live = this.live;
     return Padding(
       padding: const EdgeInsets.only(bottom: 32.0),
       child: Column(
@@ -305,24 +288,22 @@ class _GakusyokuCard extends StatelessWidget {
                     if (isRecommended)
                       const Text('💡オススメ！',
                           style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold, fontSize: 16)),
-                    const Text('待ち時間', style: TextStyle(fontSize: 14)),
-                    if (loading)
-                      const Text('...', style: TextStyle(fontSize: 32))
-                    else
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.baseline,
-                        textBaseline: TextBaseline.alphabetic,
-                        children: [
-                          Text(waitMinutes?.toString() ?? '--',
-                              style: const TextStyle(fontSize: 56, fontWeight: FontWeight.bold)),
-                          const Text(' 分', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                        ],
-                      ),
+                    if (live == null) ...[
+                      const Text('混み具合', style: TextStyle(fontSize: 14)),
+                      const Text('--', style: TextStyle(fontSize: 56, fontWeight: FontWeight.bold)),
+                      const Text('最近の報告なし', style: TextStyle(fontSize: 12, color: Colors.black54)),
+                    ] else ...[
+                      Text('${live.level.emoji} ${live.level.label}',
+                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                      Text(live.level.minutesLabel,
+                          style: const TextStyle(fontSize: 40, fontWeight: FontWeight.bold)),
+                      Text(live.describe(now), style: const TextStyle(fontSize: 12, color: Colors.black54)),
+                    ],
                     Container(
                       height: 1,
                       color: Colors.black,
                       width: double.infinity,
-                      margin: const EdgeInsets.only(right: 16),
+                      margin: const EdgeInsets.only(top: 4, right: 16),
                     ),
                   ],
                 ),
@@ -330,8 +311,82 @@ class _GakusyokuCard extends StatelessWidget {
               NetworkPhoto(url: gakusyoku.photoUrl, width: 150, height: 100),
             ],
           ),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: () => _showReportSheet(context, gakusyoku),
+            icon: const Icon(Icons.campaign_outlined, size: 18),
+            label: const Text('今の混み具合を報告'),
+          ),
         ],
       ),
     );
+  }
+}
+
+/// スタンプを選んで報告するボトムシート。
+Future<void> _showReportSheet(BuildContext context, Gakusyoku gakusyoku) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final remaining = CongestionService.instance.cooldownRemaining(gakusyoku.id);
+  if (remaining != null) {
+    messenger.showSnackBar(SnackBar(
+      content: Text('同じ学食への報告は10分に1回までです（あと${remaining.inMinutes + 1}分）'),
+    ));
+    return;
+  }
+
+  final level = await showModalBottomSheet<CongestionLevel>(
+    context: context,
+    backgroundColor: Colors.white,
+    builder: (context) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 20, 16, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(gakusyoku.name, style: const TextStyle(fontSize: 14, color: Colors.black54)),
+            const SizedBox(height: 4),
+            const Text('今どれくらい混んでる？', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 20),
+            Row(
+              children: [
+                for (final l in CongestionLevel.values.reversed)
+                  Expanded(
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () => Navigator.pop(context, l),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        child: Column(
+                          children: [
+                            Text(l.emoji, style: const TextStyle(fontSize: 32)),
+                            const SizedBox(height: 4),
+                            Text(l.label,
+                                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                            Text(l.minutesLabel,
+                                style: const TextStyle(fontSize: 11, color: Colors.black54)),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+  if (level == null) return;
+
+  try {
+    await CongestionService.instance.report(gakusyoku.id, level);
+    messenger.showSnackBar(SnackBar(content: Text('${level.emoji} 報告ありがとう！すぐに反映されます')));
+  } on ReportCooldownException catch (e) {
+    messenger.showSnackBar(SnackBar(
+      content: Text('同じ学食への報告は10分に1回までです（あと${e.remaining.inMinutes + 1}分）'),
+    ));
+  } catch (e) {
+    debugPrint('混み具合の報告に失敗しました: $e');
+    messenger.showSnackBar(const SnackBar(content: Text('報告できませんでした。通信環境を確認してください。')));
   }
 }
