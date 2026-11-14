@@ -9,6 +9,21 @@
 # packages, and plugins designed to encourage good coding practices.
 include: package:flutter_lints/flutter.yaml
 
+# ビルド生成物（SwiftPM が取得した依存パッケージのソース等）は解析対象から除外する。
+# 除外しないと build/ 配下の無関係な .dart ファイルが大量のエラーとして表示される。
+analyzer:
+  exclude:
+    - build/**
+    - android/build/**
+    - ios/build/**
+    - macos/build/**
+    - linux/build/**
+    - windows/build/**
+    - web/build/**
+    - "**/.dart_tool/**"
+    - "**/*.g.dart"
+    - "**/*.freezed.dart"
+
 linter:
   # The lint rules applied to this project can be customized in the
   # section below to disable rules from the `package:flutter_lints/flutter.yaml`
