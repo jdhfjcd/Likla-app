@@ -114,8 +114,8 @@ class _MyPageScreenState extends State<MyPageScreen> {
           const SizedBox(height: 8),
           Align(
             alignment: Alignment.centerRight,
-            child: GestureDetector(
-              onTap: () => Navigator.push(
+            child: TextButton.icon(
+              onPressed: () => Navigator.push(
                 context,
                 MaterialPageRoute(
                   builder: (_) => EditProfileScreen(
@@ -125,8 +125,8 @@ class _MyPageScreenState extends State<MyPageScreen> {
                   ),
                 ),
               ),
-              child: const Text('>>ユーザー情報の修正',
-                  style: TextStyle(color: Colors.blue, fontWeight: FontWeight.bold)),
+              icon: const Icon(Icons.edit_outlined, size: 18),
+              label: const Text('ユーザー情報の修正', style: TextStyle(fontWeight: FontWeight.bold)),
             ),
           ),
           const SizedBox(height: 32),

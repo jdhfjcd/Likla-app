@@ -30,11 +30,11 @@ class _HomeShellState extends State<HomeShell> {
     };
   }
 
-  BottomNavigationBarItem _item(IconData icon, String label) {
+  BottomNavigationBarItem _item(IconData outlined, IconData filled, String label) {
     return BottomNavigationBarItem(
-      icon: Icon(icon, size: 32, color: Colors.black),
-      activeIcon: Icon(icon, size: 40, color: const Color(0xFFFF4D4F)),
-      label: label, // 画面上は非表示（下の showSelectedLabels）。読み上げ用に付ける
+      icon: Icon(outlined, color: Colors.black54),
+      activeIcon: Icon(filled, color: const Color(0xFFFF4D4F)),
+      label: label,
       tooltip: label,
     );
   }
@@ -58,12 +58,13 @@ class _HomeShellState extends State<HomeShell> {
             _index = i;
             _visited.add(i);
           }),
-          showSelectedLabels: false,
-          showUnselectedLabels: false,
+          type: BottomNavigationBarType.fixed,
+          selectedItemColor: const Color(0xFFFF4D4F),
+          unselectedItemColor: Colors.black54,
           items: [
-            _item(Icons.location_on, 'マップ'),
-            _item(Icons.home, 'ホーム'),
-            _item(Icons.person, 'マイページ'),
+            _item(Icons.location_on_outlined, Icons.location_on, 'マップ'),
+            _item(Icons.home_outlined, Icons.home, 'ホーム'),
+            _item(Icons.person_outline, Icons.person, 'マイページ'),
           ],
         ),
       ),

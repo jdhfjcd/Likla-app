@@ -136,7 +136,7 @@ class _TopScreenState extends State<TopScreen> {
                 alignment: Alignment.centerRight,
                 child: TextButton(
                   onPressed: _openUniversityList,
-                  child: const Text('他の大学を見る ＞', style: TextStyle(color: Colors.blue, fontSize: 16)),
+                  child: const Text('他の大学を見る ＞', style: TextStyle(fontSize: 16)),
                 ),
               ),
             ],

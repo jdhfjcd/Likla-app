@@ -191,11 +191,11 @@ class _RestaurantDetailScreenState extends State<RestaurantDetailScreen> {
                   // --- 4. 外部リンク ---
                   Align(
                     alignment: Alignment.centerRight,
-                    child: GestureDetector(
-                      onTap: _launchGoogleMaps,
-                      child: const Text('>>Google Mapで開く',
-                          style: TextStyle(
-                              color: Colors.blue, fontWeight: FontWeight.bold, fontSize: 15)),
+                    child: TextButton.icon(
+                      onPressed: _launchGoogleMaps,
+                      icon: const Icon(Icons.map_outlined, size: 18),
+                      label: const Text('Google Mapで開く',
+                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
                     ),
                   ),
                   // TODO: 平均滞在時間・混み具合・レビュー投稿（旧実装は git 履歴の
