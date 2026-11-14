@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../models/place.dart';
 import '../services/auth_service.dart';
+import '../services/lunch_reminder_service.dart';
 import '../utils/helpers.dart';
 import '../utils/routes.dart';
 import '../widgets/likla_app_bar.dart';
@@ -129,6 +130,8 @@ class _MyPageScreenState extends State<MyPageScreen> {
               label: const Text('ユーザー情報の修正', style: TextStyle(fontWeight: FontWeight.bold)),
             ),
           ),
+          const SizedBox(height: 16),
+          const _LunchReminderTile(),
           const SizedBox(height: 32),
           const Text('いいね済みのレストラン', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
           const SizedBox(height: 16),
@@ -174,6 +177,57 @@ class _MyPageScreenState extends State<MyPageScreen> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// 「お昼の混み具合リマインダー」のオン／オフ。
+class _LunchReminderTile extends StatefulWidget {
+  const _LunchReminderTile();
+
+  @override
+  State<_LunchReminderTile> createState() => _LunchReminderTileState();
+}
+
+class _LunchReminderTileState extends State<_LunchReminderTile> {
+  bool? _enabled;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    LunchReminderService.instance.isEnabled().then((v) {
+      if (mounted) setState(() => _enabled = v);
+    });
+  }
+
+  Future<void> _toggle(bool value) async {
+    setState(() => _busy = true);
+    try {
+      if (value) {
+        final ok = await LunchReminderService.instance.enable();
+        if (!ok && mounted) showSnack(context, '通知が許可されていません。設定アプリから許可してください。');
+        if (mounted) setState(() => _enabled = ok);
+      } else {
+        await LunchReminderService.instance.disable();
+        if (mounted) setState(() => _enabled = false);
+      }
+    } catch (e) {
+      debugPrint('リマインダーの設定に失敗しました: $e');
+      if (mounted) showSnack(context, '設定を変更できませんでした。');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SwitchListTile(
+      contentPadding: EdgeInsets.zero,
+      title: const Text('お昼の混み具合リマインダー', style: TextStyle(fontWeight: FontWeight.bold)),
+      subtitle: const Text('平日 12:45 に「今の学食、混んでた？」と通知します'),
+      value: _enabled ?? false,
+      onChanged: (_enabled == null || _busy) ? null : _toggle,
     );
   }
 }

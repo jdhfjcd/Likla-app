@@ -56,4 +56,42 @@ function summarize(reports, now) {
   return { level, minutes: level * 5, reports: latestByUser.size, updatedAt };
 }
 
-module.exports = { summarize, WINDOW_MS, MIN_LEVEL, MAX_LEVEL };
+/** 曜日・時間帯ごとの傾向を数えるときに、同じ人の報告を1回とみなす間隔 */
+const TREND_DEDUPE_MS = 10 * 60 * 1000;
+
+const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
+
+/**
+ * 日本時間の曜日と15分刻みの枠を、Firestore のフィールド名に使うキーで返す。
+ * 曜日は Dart の DateTime.weekday と同じく 月=1 〜 日=7。
+ *
+ * @param {Date} date
+ * @returns {{day: string, slot: string}} 例: 月曜 12:34 → { day: 'd1', slot: 's50' }
+ */
+function trendKey(date) {
+  const jst = new Date(date.getTime() + JST_OFFSET_MS);
+  const weekday = jst.getUTCDay() === 0 ? 7 : jst.getUTCDay();
+  const slot = Math.floor((jst.getUTCHours() * 60 + jst.getUTCMinutes()) / 15);
+  return { day: `d${weekday}`, slot: `s${slot}` };
+}
+
+/**
+ * この報告を曜日・時間帯の傾向に数えるか。
+ * 同じ人が直前 {@link TREND_DEDUPE_MS} 以内に同じ学食へ報告していたら数えない。
+ *
+ * @param {{id: string, uid: string, at: Date}} report
+ * @param {{id: string, uid: string, at: Date}[]} recent 同じ学食への直近の報告（report 自身を含んでもよい）
+ */
+function shouldCountTrend(report, recent) {
+  if (!(report.at instanceof Date)) return false;
+  return !recent.some(
+    (r) =>
+      r.id !== report.id &&
+      r.uid === report.uid &&
+      r.at instanceof Date &&
+      r.at <= report.at &&
+      report.at.getTime() - r.at.getTime() < TREND_DEDUPE_MS,
+  );
+}
+
+module.exports = { summarize, trendKey, shouldCountTrend, WINDOW_MS, MIN_LEVEL, MAX_LEVEL };

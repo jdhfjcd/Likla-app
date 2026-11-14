@@ -5,6 +5,10 @@ import 'package:likla/models/gakusyoku.dart';
 import 'package:likla/models/place.dart';
 import 'package:likla/screens/top_screen.dart';
 import 'package:likla/services/congestion_service.dart';
+import 'package:likla/services/location_check.dart';
+import 'package:likla/services/lunch_reminder_service.dart';
+import 'package:timezone/data/latest.dart' as tz_data;
+import 'package:timezone/timezone.dart' as tz;
 import 'package:likla/services/university_repository.dart';
 import 'package:likla/utils/helpers.dart';
 
@@ -51,6 +55,74 @@ void main() {
         g('quiet', live(CongestionLevel.quiet, 5)),
       ], now);
       expect(sorted.map((e) => e.id), ['quiet', 'busy', 'none', 'stale']);
+    });
+  });
+
+  group('いつもの混み具合', () {
+    // 2026-11-16 は月曜。12:30 JST = 03:30 UTC → 枠 s50、前後の s49・s51 も含める
+    final now = DateTime.utc(2026, 11, 16, 3, 30);
+
+    test('前後15分の報告を合わせ、3件以上あれば平均を出す', () {
+      final trend = CongestionTrend.fromMap({
+        'd1': {
+          's49': {'sum': 4, 'count': 1},
+          's50': {'sum': 6, 'count': 2},
+          's52': {'sum': 0, 'count': 9}, // 範囲外
+        },
+      });
+      final result = trend!.levelAt(now);
+      expect(result?.level, CongestionLevel.busy); // 10 / 3 ≒ 3
+      expect(result?.reports, 3);
+    });
+
+    test('報告が少ない・曜日が違う・壊れたデータは null', () {
+      expect(CongestionTrend.fromMap({'d1': {'s50': {'sum': 2, 'count': 2}}})!.levelAt(now), isNull);
+      expect(CongestionTrend.fromMap({'d2': {'s50': {'sum': 9, 'count': 3}}})!.levelAt(now), isNull);
+      expect(CongestionTrend.fromMap({'d1': 'x'}), isNull);
+      expect(CongestionTrend.fromMap(null), isNull);
+    });
+
+    test('今の報告がなければ、いつもの混み具合で並べる', () {
+      final quietUsually = Gakusyoku(
+        id: 'trend',
+        name: 'trend',
+        univId: '1',
+        trend: CongestionTrend.fromMap({'d1': {'s50': {'sum': 0, 'count': 3}}}),
+      );
+      const noData = Gakusyoku(id: 'none', name: 'none', univId: '1');
+      expect(sortByCongestion([noData, quietUsually], now).map((g) => g.id), ['trend', 'none']);
+    });
+  });
+
+  group('報告できる範囲', () {
+    const izumi = Campus(univId: '2', univName: '明治大学', campusName: '和泉', lat: 35.6711614, lng: 139.6483178);
+
+    test('キャンパスから1km以内なら報告できる', () {
+      expect(isNearCampus(izumi, 35.6715, 139.6490), isTrue); // すぐ近く
+      expect(isNearCampus(izumi, 35.6980, 139.7621), isFalse); // 駿河台（約10km）
+    });
+
+    test('座標が未登録のキャンパスは止めない', () {
+      const unknown = Campus(univId: '1', univName: 'x', campusName: 'y');
+      expect(isNearCampus(unknown, 0, 0), isTrue);
+    });
+  });
+
+  group('お昼のリマインダー', () {
+    setUpAll(() {
+      tz_data.initializeTimeZones();
+    });
+
+    test('次に来るその曜日の 12:45 を返す', () {
+      final tokyo = tz.getLocation('Asia/Tokyo');
+      final mondayMorning = tz.TZDateTime(tokyo, 2026, 11, 16, 9); // 月曜 9:00
+      expect(LunchReminderService.nextInstanceOf(DateTime.monday, mondayMorning),
+          tz.TZDateTime(tokyo, 2026, 11, 16, 12, 45));
+      expect(LunchReminderService.nextInstanceOf(DateTime.friday, mondayMorning),
+          tz.TZDateTime(tokyo, 2026, 11, 20, 12, 45));
+      final mondayAfternoon = tz.TZDateTime(tokyo, 2026, 11, 16, 13); // 月曜 13:00 → 翌週
+      expect(LunchReminderService.nextInstanceOf(DateTime.monday, mondayAfternoon),
+          tz.TZDateTime(tokyo, 2026, 11, 23, 12, 45));
     });
   });
 

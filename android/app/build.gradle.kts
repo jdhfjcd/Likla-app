@@ -19,10 +19,13 @@ if (localPropertiesFile.exists()) {
 
 android {
     namespace = "com.example.likla"
-    compileSdk = flutter.compileSdkVersion
+    // flutter_local_notifications が Android SDK 37 以上を要求するため固定
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
+        // flutter_local_notifications（通知の予約）が使う新しい日時 API を古い Android でも動かす
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -57,4 +60,8 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }

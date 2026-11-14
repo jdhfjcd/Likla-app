@@ -60,3 +60,22 @@ test('範囲外のスタンプや壊れたデータは無視する', () => {
   assert.equal(s.level, 1);
   assert.equal(s.reports, 1);
 });
+
+const { trendKey, shouldCountTrend } = require('./aggregate');
+
+test('曜日と時間帯のキーは日本時間で決める', () => {
+  // 2026-11-16 03:34 UTC = 月曜 12:34 JST → 12*4 + 2 = 50
+  assert.deepEqual(trendKey(new Date('2026-11-16T03:34:00Z')), { day: 'd1', slot: 's50' });
+  // 2026-11-15 15:00 UTC = 月曜 0:00 JST（UTC ではまだ日曜）
+  assert.deepEqual(trendKey(new Date('2026-11-15T15:00:00Z')), { day: 'd1', slot: 's0' });
+  // 日曜は 7
+  assert.equal(trendKey(new Date('2026-11-15T03:00:00Z')).day, 'd7');
+});
+
+test('同じ人の10分以内の連続報告は傾向に数えない', () => {
+  const report = { id: 'r2', uid: 'a', at: minutesAgo(0) };
+  assert.equal(shouldCountTrend(report, [report]), true);
+  assert.equal(shouldCountTrend(report, [report, { id: 'r1', uid: 'a', at: minutesAgo(5) }]), false);
+  assert.equal(shouldCountTrend(report, [report, { id: 'r1', uid: 'a', at: minutesAgo(15) }]), true);
+  assert.equal(shouldCountTrend(report, [report, { id: 'r1', uid: 'b', at: minutesAgo(5) }]), true);
+});
