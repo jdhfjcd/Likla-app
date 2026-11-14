@@ -71,6 +71,56 @@ class LiveCongestion {
   }
 }
 
+/// 曜日・時間帯ごとの「いつもの混み具合」（`Gakusyoku.trend`、Cloud Functions が集計）。
+///
+/// Firestore 上の形: `trend.d{曜日 1〜7}.s{15分枠 0〜95} = {sum: スタンプ合計, count: 件数}`（日本時間）
+class CongestionTrend {
+  const CongestionTrend(this._slots);
+
+  /// これより報告が少ない時間帯は「傾向」として出さない
+  static const minReports = 3;
+
+  /// 'd1' → { 's50' → (sum, count) }
+  final Map<String, Map<String, ({int sum, int count})>> _slots;
+
+  static CongestionTrend? fromMap(Object? data) {
+    if (data is! Map) return null;
+    final slots = <String, Map<String, ({int sum, int count})>>{};
+    data.forEach((day, value) {
+      if (day is! String || value is! Map) return;
+      final daySlots = <String, ({int sum, int count})>{};
+      value.forEach((slot, v) {
+        if (slot is! String || v is! Map) return;
+        final sum = (v['sum'] as num?)?.toInt();
+        final count = (v['count'] as num?)?.toInt();
+        if (sum != null && count != null && count > 0) daySlots[slot] = (sum: sum, count: count);
+      });
+      if (daySlots.isNotEmpty) slots[day] = daySlots;
+    });
+    return slots.isEmpty ? null : CongestionTrend(slots);
+  }
+
+  /// [now] の曜日・時間帯（前後15分を含む）のいつもの混み具合。報告が少なければ null。
+  ({CongestionLevel level, int reports})? levelAt(DateTime now) {
+    final jst = now.toUtc().add(const Duration(hours: 9));
+    final daySlots = _slots['d${jst.weekday}'];
+    if (daySlots == null) return null;
+
+    final slot = (jst.hour * 60 + jst.minute) ~/ 15;
+    var sum = 0;
+    var count = 0;
+    for (final s in [slot - 1, slot, slot + 1]) {
+      final v = daySlots['s$s'];
+      if (v == null) continue;
+      sum += v.sum;
+      count += v.count;
+    }
+    if (count < minReports) return null;
+    final level = CongestionLevel.fromValue((sum / count).round());
+    return level == null ? null : (level: level, reports: count);
+  }
+}
+
 /// 報告の間隔が短すぎるときに投げる。
 class ReportCooldownException implements Exception {
   const ReportCooldownException(this.remaining);

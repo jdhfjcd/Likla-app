@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 
 import '../models/campus.dart';
 import '../models/gakusyoku.dart';
 import '../services/congestion_service.dart';
+import '../services/location_check.dart';
 import '../services/university_repository.dart';
 import '../utils/helpers.dart';
 import '../utils/routes.dart';
@@ -130,7 +132,7 @@ class _TopScreenState extends State<TopScreen> {
               else if (active == null)
                 const Text('このキャンパスの大学情報がDBに登録されていません。')
               else
-                _GakusyokuList(key: _listKey, univId: active.univId),
+                _GakusyokuList(key: _listKey, campus: active),
               const SizedBox(height: 24),
               Align(
                 alignment: Alignment.centerRight,
@@ -149,9 +151,11 @@ class _TopScreenState extends State<TopScreen> {
 
 /// 学食の一覧。今の混み具合（みんなのスタンプ）が空いている順に並べ、先頭に「オススメ」を付ける。
 class _GakusyokuList extends StatefulWidget {
-  const _GakusyokuList({super.key, required this.univId});
+  const _GakusyokuList({super.key, required this.campus});
 
-  final String univId;
+  final Campus campus;
+
+  String get univId => campus.univId;
 
   @override
   State<_GakusyokuList> createState() => _GakusyokuListState();
@@ -223,6 +227,8 @@ class _GakusyokuListState extends State<_GakusyokuList> {
               _GakusyokuCard(
                 gakusyoku: g,
                 live: freshLive(g),
+                trend: g.trend?.levelAt(now),
+                campus: widget.campus,
                 now: now,
                 isRecommended: g.id == recommended?.id,
               ),
@@ -233,11 +239,13 @@ class _GakusyokuListState extends State<_GakusyokuList> {
   }
 }
 
-/// 今の混み具合が空いている順（最近の報告がない学食は最後、同じなら元の順序）に並べる。
+/// 空いている順に並べる。今の報告があればそれを、なければ「いつもの混み具合」を使う。
+/// どちらもない学食は最後、同じなら元の順序。
 List<Gakusyoku> sortByCongestion(List<Gakusyoku> items, DateTime now) {
   int? levelOf(Gakusyoku g) {
     final live = g.live;
-    return (live != null && live.isFresh(now)) ? live.level.value : null;
+    if (live != null && live.isFresh(now)) return live.level.value;
+    return g.trend?.levelAt(now)?.level.value;
   }
 
   final indexed = items.asMap().entries.toList();
@@ -257,6 +265,8 @@ class _GakusyokuCard extends StatelessWidget {
   const _GakusyokuCard({
     required this.gakusyoku,
     required this.live,
+    required this.trend,
+    required this.campus,
     required this.now,
     required this.isRecommended,
   });
@@ -265,12 +275,17 @@ class _GakusyokuCard extends StatelessWidget {
 
   /// 最近（20分以内）の報告から集計した混み具合。なければ null
   final LiveCongestion? live;
+
+  /// 今の曜日・時間帯のいつもの混み具合（過去の報告が少なければ null）
+  final ({CongestionLevel level, int reports})? trend;
+  final Campus campus;
   final DateTime now;
   final bool isRecommended;
 
   @override
   Widget build(BuildContext context) {
     final live = this.live;
+    final trend = this.trend;
     return Padding(
       padding: const EdgeInsets.only(bottom: 32.0),
       child: Column(
@@ -288,7 +303,14 @@ class _GakusyokuCard extends StatelessWidget {
                     if (isRecommended)
                       const Text('💡オススメ！',
                           style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold, fontSize: 16)),
-                    if (live == null) ...[
+                    if (live == null && trend != null) ...[
+                      Text('いつもこの時間は ${trend.level.emoji} ${trend.level.label}',
+                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
+                      Text(trend.level.minutesLabel,
+                          style: const TextStyle(fontSize: 40, fontWeight: FontWeight.bold, color: Colors.black54)),
+                      Text('今の報告なし・過去${trend.reports}件の報告から',
+                          style: const TextStyle(fontSize: 12, color: Colors.black54)),
+                    ] else if (live == null) ...[
                       const Text('混み具合', style: TextStyle(fontSize: 14)),
                       const Text('--', style: TextStyle(fontSize: 56, fontWeight: FontWeight.bold)),
                       const Text('最近の報告なし', style: TextStyle(fontSize: 12, color: Colors.black54)),
@@ -313,7 +335,7 @@ class _GakusyokuCard extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           OutlinedButton.icon(
-            onPressed: () => _showReportSheet(context, gakusyoku),
+            onPressed: () => _showReportSheet(context, gakusyoku, campus),
             icon: const Icon(Icons.campaign_outlined, size: 18),
             label: const Text('今の混み具合を報告'),
           ),
@@ -324,7 +346,7 @@ class _GakusyokuCard extends StatelessWidget {
 }
 
 /// スタンプを選んで報告するボトムシート。
-Future<void> _showReportSheet(BuildContext context, Gakusyoku gakusyoku) async {
+Future<void> _showReportSheet(BuildContext context, Gakusyoku gakusyoku, Campus campus) async {
   final messenger = ScaffoldMessenger.of(context);
   final remaining = CongestionService.instance.cooldownRemaining(gakusyoku.id);
   if (remaining != null) {
@@ -377,6 +399,29 @@ Future<void> _showReportSheet(BuildContext context, Gakusyoku gakusyoku) async {
     ),
   );
   if (level == null) return;
+
+  // 食堂にいない人のいたずら報告を防ぐため、キャンパスの近くにいるか確認する
+  messenger.showSnackBar(const SnackBar(content: Text('現在地を確認しています…'), duration: Duration(seconds: 10)));
+  final location = await checkNearCampus(campus);
+  messenger.hideCurrentSnackBar();
+  switch (location) {
+    case NearCampus() || CampusLocationUnknown():
+      break;
+    case FarFromCampus(:final distanceMeters):
+      final km = (distanceMeters / 1000).toStringAsFixed(1);
+      messenger.showSnackBar(SnackBar(
+        content: Text('キャンパスの近く（1km以内）にいるときだけ報告できます（今は約${km}km離れています）'),
+      ));
+      return;
+    case LocationUnavailable(:final message, :final canOpenSettings):
+      messenger.showSnackBar(SnackBar(
+        content: Text(message),
+        action: canOpenSettings
+            ? const SnackBarAction(label: '設定', onPressed: Geolocator.openAppSettings)
+            : null,
+      ));
+      return;
+  }
 
   try {
     await CongestionService.instance.report(gakusyoku.id, level);

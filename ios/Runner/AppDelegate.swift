@@ -15,6 +15,8 @@ import GoogleMaps
     } else {
       GMSServices.provideAPIKey(apiKey)
     }
+    // アプリを開いている間も、お昼のリマインダー通知を表示できるようにする
+    UNUserNotificationCenter.current().delegate = self
     GeneratedPluginRegistrant.register(with: self)
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }

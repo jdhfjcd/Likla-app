@@ -9,6 +9,7 @@ class Gakusyoku {
     required this.univId,
     this.photoUrl,
     this.live,
+    this.trend,
   });
 
   /// `gakusyokuId`（混み具合スタンプとの紐付けに使う）
@@ -20,6 +21,9 @@ class Gakusyoku {
   /// Cloud Functions が集計した今の混み具合（報告がまだ無ければ null）
   final LiveCongestion? live;
 
+  /// 曜日・時間帯ごとのいつもの混み具合（報告がまだ無ければ null）
+  final CongestionTrend? trend;
+
   factory Gakusyoku.fromMap(Map<String, dynamic> data, {String fallbackId = ''}) {
     return Gakusyoku(
       id: data['gakusyokuId']?.toString() ?? fallbackId,
@@ -27,6 +31,7 @@ class Gakusyoku {
       univId: data['univId']?.toString() ?? '',
       photoUrl: httpUrlOrNull(data['photo_reference_gakusyoku']),
       live: LiveCongestion.fromMap(data['live']),
+      trend: CongestionTrend.fromMap(data['trend']),
     );
   }
 }
