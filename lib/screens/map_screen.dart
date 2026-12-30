@@ -3,6 +3,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 import '../models/place.dart';
+import '../services/current_position.dart';
 import '../services/places_service.dart';
 import '../utils/helpers.dart';
 import '../utils/routes.dart';
@@ -73,8 +74,8 @@ class _MapScreenState extends State<MapScreen> {
         return;
       }
 
-      final position = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(timeLimit: Duration(seconds: 15)),
+      final position = await getAppPosition(
+        const LocationSettings(timeLimit: Duration(seconds: 15)),
       );
       if (!mounted) return;
       setState(() {

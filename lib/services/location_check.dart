@@ -1,6 +1,7 @@
 import 'package:geolocator/geolocator.dart';
 
 import '../models/campus.dart';
+import 'current_position.dart';
 
 /// 混み具合を報告できる、キャンパスの中心からの距離（メートル）。
 /// 多摩・相模原などの広いキャンパスでも食堂が収まるよう、少し広めに取っている。
@@ -68,8 +69,8 @@ Future<LocationCheckResult> checkNearCampus(Campus campus) async {
       );
     }
 
-    final position = await Geolocator.getCurrentPosition(
-      locationSettings: const LocationSettings(
+    final position = await getAppPosition(
+      const LocationSettings(
         accuracy: LocationAccuracy.medium,
         timeLimit: Duration(seconds: 10),
       ),

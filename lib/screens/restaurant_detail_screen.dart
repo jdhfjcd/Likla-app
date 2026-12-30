@@ -7,6 +7,7 @@ import '../models/place.dart';
 import '../services/places_service.dart';
 import '../utils/helpers.dart';
 import '../widgets/likla_app_bar.dart';
+import '../widgets/review_card.dart';
 
 class RestaurantDetailScreen extends StatefulWidget {
   const RestaurantDetailScreen({super.key, required this.place});
@@ -22,8 +23,10 @@ class _RestaurantDetailScreenState extends State<RestaurantDetailScreen> {
   bool _likeBusy = false;
 
   double? _rating;
+  int? _ratingCount;
   List<String> _photoRefs = [];
-  bool _isLoadingPhotos = true;
+  List<PlaceReview> _reviews = [];
+  bool _isLoadingDetails = true;
 
   Place get _place => widget.place;
 
@@ -46,7 +49,7 @@ class _RestaurantDetailScreenState extends State<RestaurantDetailScreen> {
     _fetchDetails();
   }
 
-  /// Place Details API で写真（最大10枚）と評価を取得する。
+  /// Place Details API で写真（最大10枚）・評価・クチコミ（最大5件）を取得する。
   Future<void> _fetchDetails() async {
     final fallbackPhotos = _place.photoRef != null ? [_place.photoRef!] : <String>[];
     try {
@@ -54,15 +57,17 @@ class _RestaurantDetailScreenState extends State<RestaurantDetailScreen> {
       if (!mounted) return;
       setState(() {
         _rating = details.rating ?? _rating;
+        _ratingCount = details.ratingCount;
         _photoRefs = details.photoRefs.isNotEmpty ? details.photoRefs : fallbackPhotos;
-        _isLoadingPhotos = false;
+        _reviews = details.reviews;
+        _isLoadingDetails = false;
       });
     } catch (e) {
       debugPrint('店舗詳細の取得に失敗しました: $e');
       if (!mounted) return;
       setState(() {
         _photoRefs = fallbackPhotos;
-        _isLoadingPhotos = false;
+        _isLoadingDetails = false;
       });
     }
   }
@@ -183,6 +188,11 @@ class _RestaurantDetailScreenState extends State<RestaurantDetailScreen> {
                         const SizedBox(width: 8),
                         Text(rating.toStringAsFixed(1),
                             style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                        if (_ratingCount != null) ...[
+                          const SizedBox(width: 4),
+                          Text('（$_ratingCount件）',
+                              style: const TextStyle(fontSize: 14, color: Colors.grey)),
+                        ],
                       ],
                     ],
                   ),
@@ -198,6 +208,10 @@ class _RestaurantDetailScreenState extends State<RestaurantDetailScreen> {
                           style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
                     ),
                   ),
+                  const SizedBox(height: 16),
+
+                  // --- 5. Google マップのクチコミ ---
+                  _buildReviews(),
                   // TODO: 平均滞在時間・混み具合・レビュー投稿（旧実装は git 履歴の
                   //       restaurant_detail_screen.dart にコメントアウトで残っている）
                 ],
@@ -210,8 +224,55 @@ class _RestaurantDetailScreenState extends State<RestaurantDetailScreen> {
     );
   }
 
+  /// Google マップのクチコミ欄。API の仕様で最大5件までなので、全件は Google マップへ誘導する。
+  Widget _buildReviews() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('クチコミ', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 4),
+        const Text('Google マップのクチコミ', style: TextStyle(fontSize: 12, color: Colors.grey)),
+        const SizedBox(height: 12),
+        if (_isLoadingDetails)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 24),
+            child: Center(child: CircularProgressIndicator(color: Colors.black)),
+          )
+        else if (_reviews.isEmpty)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(vertical: 24),
+            decoration: BoxDecoration(
+              color: Colors.grey[100],
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Column(
+              children: [
+                Icon(Icons.rate_review_outlined, color: Colors.grey, size: 32),
+                SizedBox(height: 8),
+                Text('まだクチコミはありません', style: TextStyle(color: Colors.grey)),
+              ],
+            ),
+          )
+        else ...[
+          for (final review in _reviews) ...[
+            ReviewCard(review: review),
+            const SizedBox(height: 12),
+          ],
+          if ((_ratingCount ?? 0) > _reviews.length)
+            Center(
+              child: OutlinedButton(
+                onPressed: _launchGoogleMaps,
+                child: Text('Google マップで$_ratingCount件のクチコミを見る'),
+              ),
+            ),
+        ],
+      ],
+    );
+  }
+
   Widget _buildPhotos() {
-    if (_isLoadingPhotos) {
+    if (_isLoadingDetails) {
       return const Center(child: CircularProgressIndicator(color: Colors.black));
     }
     if (_photoRefs.isEmpty) {
