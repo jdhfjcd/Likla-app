@@ -52,7 +52,7 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
 
-  flutter_launcher_icons: ^0.13.1
+  flutter_launcher_icons: ^0.14.4
 
   # The "flutter_lints" package below contains a set of recommended lints to
   # encourage good coding practices. The lint set provided by the package is
@@ -60,6 +60,7 @@ dev_dependencies:
   # package. See that file for information about deactivating specific lint
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
+  flutter_native_splash: ^2.4.8
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
@@ -111,7 +112,22 @@ flutter:
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
 
+# アイコンと起動画面の元画像は assets/branding/（assets/icon.png から余白を削って作成）。
+# 変更したら `dart run flutter_launcher_icons` と `dart run flutter_native_splash:create` を実行する。
 flutter_icons:
   android: true
   ios: true
-  image_path: "assets/icon.png"
+  image_path: "assets/branding/app_icon.png"
+  remove_alpha_ios: true
+  # Android 8 以降は丸などの形に切り抜かれるので、切れない大きさで置いた画像を使う
+  adaptive_icon_background: "#FFFFFF"
+  adaptive_icon_foreground: "assets/branding/adaptive_foreground.png"
+  # 元画像に余白を入れてあるので、ツールが足す余白（既定 16%）は付けない
+  adaptive_icon_foreground_inset: 0
+
+flutter_native_splash:
+  color: "#FFFFFF"
+  image: "assets/branding/splash_logo.png"
+  android_12:
+    color: "#FFFFFF"
+    image: "assets/branding/splash_android12.png"
