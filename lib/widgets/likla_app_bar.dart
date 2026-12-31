@@ -2,25 +2,27 @@ import 'package:flutter/material.dart';
 
 /// 赤い「L」から始まる Likla のロゴ。
 class LiklaLogo extends StatelessWidget {
-  const LiklaLogo({super.key});
+  const LiklaLogo({super.key, this.fontSize = 32});
+
+  final double fontSize;
 
   @override
   Widget build(BuildContext context) {
-    return const Text.rich(
+    return Text.rich(
       TextSpan(
         children: [
           TextSpan(
             text: 'L',
             style: TextStyle(
               fontFamily: 'Sarina',
-              fontSize: 32,
-              color: Color(0xFFFF4D4F),
+              fontSize: fontSize,
+              color: const Color(0xFFFF4D4F),
               fontWeight: FontWeight.bold,
             ),
           ),
           TextSpan(
             text: 'ikla',
-            style: TextStyle(fontFamily: 'Sarina', fontSize: 32, color: Colors.black),
+            style: TextStyle(fontFamily: 'Sarina', fontSize: fontSize, color: Colors.black),
           ),
         ],
       ),
