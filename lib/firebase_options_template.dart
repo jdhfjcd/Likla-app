@@ -51,19 +51,19 @@ class DefaultFirebaseOptions {
 
   static const FirebaseOptions web = FirebaseOptions(
     apiKey: 'YOUR_API_KEY',
-    appId: '1:619299751285:web:a96704a58c1109e8d1ff3c',
-    messagingSenderId: '619299751285',
-    projectId: 'liklaapp',
-    authDomain: 'liklaapp.firebaseapp.com',
-    storageBucket: 'liklaapp.firebasestorage.app',
-    measurementId: 'G-EK89VP3DGD',
+    appId: 'YOUR_APP_ID',
+    messagingSenderId: 'YOUR_SENDER_ID',
+    projectId: 'YOUR_PROJECT_ID',
+    authDomain: 'YOUR_PROJECT_ID.firebaseapp.com',
+    storageBucket: 'YOUR_PROJECT_ID.firebasestorage.app',
+    measurementId: 'YOUR_MEASUREMENT_ID',
   );
 
   static const FirebaseOptions android = FirebaseOptions(
     apiKey: 'YOUR_API_KEY',
-    appId: '1:619299751285:android:50ea5cb66aa484b1d1ff3c',
-    messagingSenderId: '619299751285',
-    projectId: 'liklaapp',
-    storageBucket: 'liklaapp.firebasestorage.app',
+    appId: 'YOUR_APP_ID',
+    messagingSenderId: 'YOUR_SENDER_ID',
+    projectId: 'YOUR_PROJECT_ID',
+    storageBucket: 'YOUR_PROJECT_ID.firebasestorage.app',
   );
 }
